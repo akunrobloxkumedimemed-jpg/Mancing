@@ -1,4 +1,4 @@
-# Mancing (Anime Fish)
+# Fish Kita (Mancing)
 
 Game mancing untuk Animekita, dibuka lewat WebView. Tanpa build: cukup push, Vercel langsung deploy.
 
@@ -12,6 +12,7 @@ js/assets-shim.js   mengarahkan src gambar ke /assets
 js/keep-awake.js    layar tetap nyala + matikan menu tahan-lama
 js/settings.js      tombol ⚙️: grafis, getar, FPS, notifikasi koneksi, layar error
 js/splash.js        layar pembuka gelap
+js/intro.js         intro sinematik (canvas), diputar sekali per sesi
 css/theme.css       tema gelap + gaya splash dan pengaturan
 assets/             gambar (banner, ikan, joran, dll)
 supabase.sql        tabel + fungsi ak_load, ak_save, ak_leaderboard

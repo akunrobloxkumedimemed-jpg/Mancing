@@ -1,4 +1,4 @@
-/* Alur masuk: layar judul AniFish -> kartu loading pulau -> game. Tombol Main menekan tombol asli game. */
+/* Alur masuk: layar judul Fish Kita -> kartu loading pulau -> game. Tombol Main menekan tombol asli game. */
 (function(){var sp=document.getElementById("splash"),r=document.getElementById("root");if(!sp||!r)return;
 var Q=new URLSearchParams(location.search),nm=(Q.get("name")||"Pemain").slice(0,24),ct=sp.querySelector(".ct"),t0=Date.now(),started=0,
 tips=["Tahan layar untuk menarik ikan 🎣","Umpan bikin ikan langka lebih sering muncul","Naik level untuk membuka joran dan pulau baru","Combo beruntun menambah bonus hadiah"];

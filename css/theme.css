@@ -107,3 +107,10 @@ html,body{background:#1B1A20!important}
 
 @media (prefers-reduced-motion:reduce){#splash *,#splash,#ldc *{animation:none!important}}
 #splash .mb:active{animation:none;transform:translateY(4px)}
+
+/* Intro sinematik Fish Kita */
+#intro{position:fixed;inset:0;z-index:100001;background:#04061a;transition:opacity .7s ease,visibility .7s;touch-action:manipulation}
+#intro.out{opacity:0;visibility:hidden;pointer-events:none}
+#intro canvas{display:block;position:absolute;left:0;top:0}
+#intro-skip{position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top));border:0;border-radius:18px;padding:7px 14px;background:#0b1530b3;color:#d9e6f2;font:700 12px system-ui,sans-serif;opacity:0;animation:skin .5s ease 1s forwards}
+@keyframes skin{to{opacity:.85}}
