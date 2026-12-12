@@ -1,22 +1,32 @@
-# Mancing
+# Mancing (Anime Fish)
 
-Game mancing (Anime Fish) untuk Animekita. Satu file `index.html` mandiri, dibuka lewat WebView di aplikasi.
+Game mancing untuk Animekita, dibuka lewat WebView. Tanpa build: cukup push, Vercel langsung deploy.
+
+## Struktur
+```
+index.html          halaman utama (kerangka tipis)
+css/style.css       semua gaya
+js/app.js           kode game (hasil bundle, sudah di-minify)
+js/assets-map.js    peta path gambar -> file di /assets
+js/assets-shim.js   mengarahkan src gambar ke /assets
+js/keep-awake.js    layar tetap nyala + matikan menu tahan-lama
+js/settings.js      tombol ⚙️: grafis, getar, FPS, notifikasi koneksi, layar error
+js/splash.js        layar pembuka gelap
+css/theme.css       tema gelap + gaya splash dan pengaturan
+assets/             gambar (banner, ikan, joran, dll)
+supabase.sql        tabel + fungsi ak_load, ak_save, ak_leaderboard
+vercel.json         header cache
+```
 
 ## Pasang di Vercel
-1. Push isi folder ini ke repo GitHub `mancing`.
-2. Di Vercel: Add New > Project > pilih repo `mancing`. Framework: **Other**. Build command dan output directory dikosongkan.
-3. Deploy. Alamatnya diisi di `lib/fishing-config.ts` di Animekita.
+Framework **Other**, build command dan output directory kosong. Alamat Vercel diisi di `lib/fishing-config.ts` di Animekita.
 
-## Update game
-Ganti `index.html`, lalu `git add`, `git commit`, `git push`. Vercel deploy otomatis dan pemain langsung dapat versi baru, tanpa update APK.
-
-## Save online + peringkat (Supabase)
-1. Buka project Supabase khusus game > SQL Editor > tempel isi `supabase.sql` > Run (sekali saja).
-2. Game memakai Project URL dan anon/publishable key yang tertanam di `index.html` (key ini memang publik). Jangan pernah commit `service_role` / secret key.
-3. Aplikasi membuka game dengan `?name=...&uid=<id akun Animekita>`. Progres disimpan per akun, jadi ikut pindah HP.
-4. Tabel `fishing_saves` terkunci (RLS). Klien hanya bisa lewat fungsi `ak_load`, `ak_save`, `ak_leaderboard`.
-5. Dibuka tanpa `uid` (misal langsung dari browser) game jalan offline seperti biasa, tanpa sinkron.
+## Save online + peringkat
+1. Jalankan `supabase.sql` sekali di SQL Editor project Supabase game.
+2. Game dibuka dengan `?name=...&uid=<id akun Animekita>`; progres disimpan per akun.
+3. Tanpa `uid` game jalan offline.
+4. Jangan pernah commit `service_role` / secret key.
 
 ## Catatan
-- ID akun dikirim dari sisi klien, jadi data ini cocok untuk game santai, belum untuk hadiah bernilai nyata.
-- Kalau dua perangkat main bergantian, server menolak penimpaan versi lama dan game memuat ulang progres terbaru.
+- `js/app.js` hasil bundle; kode sumber aslinya tidak ikut repo ini.
+- Ganti/ tambah gambar: taruh di `assets/`, daftarkan di `js/assets-map.js`.
