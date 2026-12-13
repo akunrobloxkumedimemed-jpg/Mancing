@@ -11,9 +11,10 @@ js/assets-map.js    peta path gambar -> file di /assets
 js/assets-shim.js   mengarahkan src gambar ke /assets
 js/keep-awake.js    layar tetap nyala + matikan menu tahan-lama
 js/settings.js      tombol ⚙️: grafis, getar, FPS, notifikasi koneksi, layar error
-js/splash.js        layar pembuka gelap
+js/splash.js        layar pembuka animasi laut
 js/intro.js         intro sinematik (canvas), diputar sekali per sesi
-css/theme.css       tema gelap + gaya splash dan pengaturan
+js/fish-kita-polish.js tema UI, feedback mancing, toko, Gacha, banner event, editor HUD, dan peta pratinjau
+css/theme.css       tema laut + panel toko/Gacha, banner event, HUD, toast, dan intro responsif
 assets/             gambar (banner, ikan, joran, dll)
 supabase.sql        tabel + fungsi ak_load, ak_save, ak_leaderboard
 vercel.json         header cache
@@ -31,3 +32,10 @@ Framework **Other**, build command dan output directory kosong. Alamat Vercel di
 ## Catatan
 - `js/app.js` hasil bundle; kode sumber aslinya tidak ikut repo ini.
 - Ganti/ tambah gambar: taruh di `assets/`, daftarkan di `js/assets-map.js`.
+- Visual Gacha memakai ornamen laut CSS orisinal untuk menggantikan gambar/karya lama; harga, peluang, hadiah, dan proses buka peti tetap dari game inti.
+- Baju Limited memakai banner dan ilustrasi kostum vektor orisinal; hadiah Gacha diberi ikon sesuai jenisnya, dan kartu Gacha Gaya menampilkan variasi busana, bukan placeholder bintang.
+- Tata letak peluang Gacha portrait dirapikan agar statistik Rod dan Natal tetap terbaca tanpa meluber di layar ponsel.
+- Tombol layar penuh meminta orientasi landscape; penyembunyian bilah sistem tetap bergantung pada izin WebView Animekita.
+- Gacha Rod kini memakai ilustrasi vektor orisinal per joran dengan animasi ringan; animasi mengikuti pengaturan hemat grafis dan reduced motion.
+- Hadiah aksesori Gacha Natal kini dapat dipasang dari Lemari dan terlihat pada avatar; dekorasi akuarium juga dapat dipilih dan mengubah tampilan air.
+- Umpan hadiah Gacha masuk ke stok umpan yang bisa dipakai saat memancing; stok lama dipindahkan otomatis saat login. Debu Bintang dapat dikonsumsi untuk +10% Luck selama 5 menit; buff tidak menumpuk dan tidak mengubah saldo.

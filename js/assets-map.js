@@ -56,6 +56,7 @@ window.__ASSETS={
  "/fish/troutpelangi.png": "/assets/fish/troutpelangi.webp",
  "/fish/tunakuning.png": "/assets/fish/tunakuning.webp",
  "/fish/ungusenja.png": "/assets/fish/ungusenja.webp",
+ "/shop/gems.png": "/assets/shop/gems.webp",
  "/shop/cricket.png": "/assets/shop/cricket.webp",
  "/shop/crystal.png": "/assets/shop/crystal.webp",
  "/shop/glow.png": "/assets/shop/glow.webp",
