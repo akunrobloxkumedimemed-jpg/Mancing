@@ -1,0 +1,21 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Admin Top Up Fish Kita</title>
+<style>:root{color-scheme:dark}body{margin:0;font:14px system-ui,sans-serif;background:#0b1a2b;color:#e8f4ff;padding:12px}h1{font-size:18px}input,button{font:inherit;border-radius:10px;border:1px solid #2b5c86;background:#14304b;color:#fff;padding:8px 10px}button{font-weight:800;cursor:pointer}.ok{background:#16a34a;border-color:#16a34a}.no{background:#dc2626;border-color:#dc2626}.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.c{border:1px solid #2b5c86;border-radius:12px;padding:10px;margin:8px 0;background:#10263c}.p{color:#fbbf24}.a{color:#4ade80}.r{color:#f87171}small{color:#9db8d0}</style></head><body>
+<h1>Admin Top Up Fish Kita</h1>
+<div class="row"><input id="k" type="password" placeholder="Kata sandi admin" style="flex:1;min-width:200px"><button id="go">Muat</button></div>
+<div id="m"></div><div id="l"></div>
+<script>
+var API="https://optcttcqbqawiwtwpupw.supabase.co",KEY="sb_publishable_HuWfCAhH_mdnzDZIIV-_PA_neng8CDs";
+function rpc(f,a){var h={"Content-Type":"application/json",apikey:KEY};if(/^eyJ/.test(KEY))h.Authorization="Bearer "+KEY;return fetch(API+"/rest/v1/rpc/"+f,{method:"POST",headers:h,body:JSON.stringify(a)}).then(function(r){return r.json()})}
+function rp(n){return"Rp"+Number(n).toLocaleString("id-ID")}
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+var key=sessionStorage.getItem("fk-adm")||"";document.getElementById("k").value=key;
+function load(){key=document.getElementById("k").value;sessionStorage.setItem("fk-adm",key);var m=document.getElementById("m"),l=document.getElementById("l");m.textContent="Memuat…";
+rpc("ak_topup_admin_list",{p_secret:key}).then(function(r){l.textContent="";if(!r||!r.ok){m.textContent="Kata sandi salah / belum diatur.";return}m.textContent=r.rows.length+" transaksi (yang menunggu di atas)";
+r.rows.forEach(function(x){var c=el("div","c");c.appendChild(el("b",null,x.id+" · "+rp(x.price)+" · "+Number(x.gems).toLocaleString("id-ID")+" Gems"));c.appendChild(el("div",null,x.name+" ("+x.method+")"));c.appendChild(el("small",null,x.uid+" · "+new Date(x.created_at).toLocaleString("id-ID")));
+var s=el("div",x.status=="pending"?"p":x.status=="approved"?"a":"r",x.status);c.appendChild(s);
+if(x.status=="pending"){var row=el("div","row"),n=el("input");n.placeholder="Catatan (opsional)";var ok=el("button","ok","Setujui"),no=el("button","no","Tolak");
+function set(st){if(!confirm((st=="approved"?"Setujui ":"Tolak ")+x.id+"?"))return;rpc("ak_topup_admin_set",{p_secret:key,p_id:x.id,p_status:st,p_note:n.value||null}).then(function(){load()})}
+ok.onclick=function(){set("approved")};no.onclick=function(){set("rejected")};row.append(n,ok,no);c.appendChild(row)}
+l.appendChild(c)})}).catch(function(){m.textContent="Gagal terhubung."})}
+document.getElementById("go").onclick=load;if(key)load();
+</script></body></html>

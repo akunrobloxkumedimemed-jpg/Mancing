@@ -29,6 +29,21 @@
 
   function clampGems(n) { return Math.max(0, Math.floor(Number(n) || 0)); }
 
+  /* 0) Gems hasil top up yang sudah disetujui (diset js/topup.js sebelum reload) */
+  try {
+    var PEND_KEY = "fk-topup-pending-" + uid;
+    var pend = Math.floor(Number(localStorage.getItem(PEND_KEY)) || 0);
+    if (pend > 0) {
+      var rawP = localStorage.getItem(KEY);
+      var dbP = rawP ? JSON.parse(rawP) : null;
+      if (dbP && dbP.users && dbP.users[uid]) {
+        dbP.users[uid].gems = clampGems(dbP.users[uid].gems) + pend;
+        localStorage.setItem(KEY, JSON.stringify(dbP));
+        localStorage.removeItem(PEND_KEY);
+      }
+    }
+  } catch (e) {}
+
   /* 1) Sebelum game membaca save: paksa saldo = saldo Animekita */
   try {
     var raw0 = localStorage.getItem(KEY);

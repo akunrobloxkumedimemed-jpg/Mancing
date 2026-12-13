@@ -53,3 +53,10 @@ Buka game dengan `?name=...&uid=<id akun>&gems=<saldo gems akun Animekita>`.
 
 ## Performa
 - `fish-kita-polish.js` tidak lagi memindai seluruh layar saat jari menahan layar (jalan/analog) dan tidak memakai `document.body.innerText` tiap 1,5 detik lagi.
+
+## Top Up Gems (mandiri)
+1. Jalankan `supabase-topup.sql` sekali di Supabase game, lalu jalankan baris `insert into public.fishing_admin ...` di bagian bawahnya dengan kata sandi admin buatanmu.
+2. Isi `js/topup-config.js`: nomor WA admin, link gambar QRIS, nomor ShopeePay/GoPay/DANA.
+3. Pemain: tombol "＋ Top Up" di game -> pilih paket -> metode -> bayar -> "Saya sudah bayar".
+4. Admin: buka `/admin-topup.html`, masukkan kata sandi, setujui/tolak transaksi. Gems masuk otomatis ke pemain (maks ~45 detik, atau saat game dibuka lagi).
+Top up butuh `uid` (game dibuka dari Animekita dengan akun login). Tidak ada perubahan di Animekita.
