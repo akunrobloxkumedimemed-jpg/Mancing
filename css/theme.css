@@ -1824,3 +1824,6 @@ html[data-fk-perf=low] #root [data-fk-gacha-view] .fk-gacha-outfit-art {
     overflow-wrap:anywhere;
   }
 }
+
+/* Mode hemat: sinar berputar di layar gacha dimatikan */
+html[data-fk-perf=low] [style*="gcRays"]{animation:none!important}

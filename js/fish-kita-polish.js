@@ -834,7 +834,8 @@
           chip.setAttribute("data-fk-hud-group", "currency");
         }
       });
-      root.querySelectorAll("*").forEach(function (node) {
+      var islandMarked = root.querySelector('[data-fk-hud="island-info"]');
+      if (!islandMarked) root.querySelectorAll("*").forEach(function (node) {
         if (node.children.length !== 0 || !/^Pulau\s/.test((node.textContent || "").trim())) return;
         var parent = node.parentElement;
         while (parent && parent !== root) {
@@ -849,6 +850,14 @@
     markStoreUi(root);
     markEventUi(root);
   }
+
+  var fkDownAt = 0;
+  var fkIsDown = false;
+  function fkBusy() { return fkIsDown && Date.now() - fkDownAt < 15000; }
+  addEventListener("pointerdown", function () { fkIsDown = true; fkDownAt = Date.now(); }, { passive: true, capture: true });
+  ["pointerup", "pointercancel", "blur"].forEach(function (name) {
+    addEventListener(name, function () { fkIsDown = false; }, { passive: true, capture: true });
+  });
 
   var enrichTimer = 0;
   var observer = new MutationObserver(function () {
@@ -872,20 +881,31 @@
       }
     }
     if (enrichTimer) return;
-    enrichTimer = setTimeout(function () {
+    var runEnrich = function () {
+      /* Jangan scan DOM saat jari menahan layar (jalan/analog/tarik joran): ini penyebab HP nge-freeze */
+      if (fkBusy()) { enrichTimer = setTimeout(runEnrich, 500); return; }
       enrichTimer = 0;
       enrich();
       applyHudSettings();
-    }, 250);
+    };
+    enrichTimer = setTimeout(runEnrich, 800);
   });
   observer.observe(document.body, { childList: true, subtree: true, attributes: false });
   enrich();
 
   var lastCatchText = "";
+  var catchTick = 0;
+  var catchRe = /(?:Dapat|Kamu dapat|Berhasil menangkap|Selesai)[^.!]{3,80}/i;
   setInterval(function () {
-    if (document.hidden || document.documentElement.hasAttribute("data-fk-store-open")) return;
-    var bodyText = (document.body.innerText || "").replace(/\s+/g, " ");
-    var match = bodyText.match(/(?:Dapat|Kamu dapat|Berhasil menangkap|Selesai)[^.!]{3,80}/i);
+    if (document.hidden || fkBusy() || document.documentElement.hasAttribute("data-fk-store-open")) return;
+    catchTick++;
+    var text = "";
+    /* murah: cukup baca elemen status/toast game */
+    var statuses = document.querySelectorAll("#root [role=status]");
+    for (var i = 0; i < statuses.length; i++) text += " " + (statuses[i].textContent || "");
+    /* cadangan: baca seluruh teks layar, tapi jarang (innerText memaksa layout) */
+    if (!text.trim() && catchTick % 4 === 0) text = document.body.innerText || "";
+    var match = text.replace(/\s+/g, " ").match(catchRe);
     if (match && match[0] !== lastCatchText) {
       lastCatchText = match[0];
       showToast(match[0]);

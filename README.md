@@ -9,6 +9,7 @@ css/style.css       semua gaya
 js/app.js           kode game (hasil bundle, sudah di-minify)
 js/assets-map.js    peta path gambar -> file di /assets
 js/assets-shim.js   mengarahkan src gambar ke /assets
+js/animekita-bridge.js sambungan Gems ke Animekita (dimuat sebelum app.js)
 js/keep-awake.js    layar tetap nyala + matikan menu tahan-lama
 js/settings.js      tombol ⚙️: grafis, getar, FPS, notifikasi koneksi, layar error
 js/splash.js        layar pembuka animasi laut
@@ -39,3 +40,16 @@ Framework **Other**, build command dan output directory kosong. Alamat Vercel di
 - Gacha Rod kini memakai ilustrasi vektor orisinal per joran dengan animasi ringan; animasi mengikuti pengaturan hemat grafis dan reduced motion.
 - Hadiah aksesori Gacha Natal kini dapat dipasang dari Lemari dan terlihat pada avatar; dekorasi akuarium juga dapat dipilih dan mengubah tampilan air.
 - Umpan hadiah Gacha masuk ke stok umpan yang bisa dipakai saat memancing; stok lama dipindahkan otomatis saat login. Debu Bintang dapat dikonsumsi untuk +10% Luck selama 5 menit; buff tidak menumpuk dan tidak mengubah saldo.
+
+## Sambungan Gems ke Animekita
+Buka game dengan `?name=...&uid=<id akun>&gems=<saldo gems akun Animekita>`.
+- `gems` di URL jadi saldo awal game (menimpa saldo lama), jadi Gems game = Gems akun Animekita.
+- Tiap saldo berubah (gacha, beli, jual ikan) game mengirim ke Animekita:
+  `{ "type": "fishkita:gems", "uid": "...", "gems": 460, "delta": -40 }`
+  lewat `ReactNativeWebView.postMessage` atau `parent.postMessage`. Animekita tinggal menambah/mengurangi saldo akun sebesar `delta`.
+- Game juga mengirim `{ "type": "fishkita:ready", "uid", "gems" }` saat dibuka.
+- Kalau saldo di Animekita berubah saat game terbuka (mis. top up), kirim ke game `{ "type": "animekita:gems", "gems": 1234 }`.
+- Tanpa parameter `gems`, game memakai saldo sendiri seperti biasa.
+
+## Performa
+- `fish-kita-polish.js` tidak lagi memindai seluruh layar saat jari menahan layar (jalan/analog) dan tidak memakai `document.body.innerText` tiap 1,5 detik lagi.
