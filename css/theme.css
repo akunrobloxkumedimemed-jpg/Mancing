@@ -292,6 +292,190 @@ html[data-fk-perf=low] .fk-map-canvas::before,html[data-fk-perf=low] .fk-node .f
 .fk-quality button { min-height:40px!important;border:1px solid rgba(255,255,255,.08);border-radius:11px;background:rgba(255,255,255,.055);color:#acbdcc;font:800 11px system-ui }
 .fk-quality button.active { color:#09261f;border-color:#76dfc4;background:linear-gradient(145deg,#8fe7ce,#4fc7a9);box-shadow:0 4px 12px rgba(53,187,154,.16) }
 .fk-settings-row { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;margin-top:8px;border:1px solid rgba(255,255,255,.07);border-radius:14px;background:rgba(255,255,255,.035) }
+
+/* Fish Kita: penyelesaian visual layar utama dan HUD dalam game */
+#splash {
+  background: #08233a;
+}
+#splash .sky {
+  height: 64%;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 22%),
+    radial-gradient(ellipse at 78% 21%, rgba(255, 226, 166, .15), transparent 18%),
+    linear-gradient(180deg, #17264e 0%, #415383 38%, #d48a75 72%, #f3c99a 100%);
+}
+#splash .sea {
+  height: 36%;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .12), transparent 9%),
+    linear-gradient(180deg, #3f91a0 0%, #1e667b 45%, #123b5a 100%);
+}
+#splash .mn {
+  right: 15%;
+  top: 9%;
+  width: 48px;
+  height: 48px;
+  background: #fff3c7;
+  box-shadow: 0 0 34px rgba(255, 244, 192, .55), 0 0 90px rgba(255, 222, 158, .18);
+}
+#splash .isl,
+#splash .is {
+  display: none;
+}
+#splash .ct {
+  top: 51%;
+  gap: 10px;
+  width: 100%;
+  text-align: center;
+  filter: drop-shadow(0 10px 22px rgba(3, 18, 32, .18));
+}
+#splash .bd {
+  border: 1px solid rgba(255, 230, 173, .24);
+  background: rgba(8, 25, 50, .72);
+  color: #ffe18c;
+  box-shadow: 0 6px 18px rgba(5, 18, 38, .18);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#splash .lg {
+  font-family: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+  font-size: clamp(44px, 12vmin, 72px);
+  letter-spacing: -3px;
+  color: #eaffef;
+  text-shadow:
+    0 3px 0 #75af9d,
+    0 7px 0 #315e64,
+    0 15px 28px rgba(0, 26, 44, .32);
+}
+#splash .lg i {
+  color: #ffd678;
+}
+#splash .ld {
+  width: min(48vw, 260px);
+  border: 1px solid rgba(184, 240, 223, .22);
+  background: rgba(7, 28, 49, .72);
+  box-shadow: 0 7px 18px rgba(4, 20, 36, .24);
+}
+#splash .ld b {
+  background: linear-gradient(90deg, #80ebcb, #d9f3a5);
+  box-shadow: 0 0 12px rgba(128, 235, 203, .7);
+}
+#splash p {
+  border: 1px solid rgba(214, 239, 239, .12);
+  background: rgba(7, 28, 49, .7);
+  box-shadow: 0 7px 18px rgba(4, 20, 36, .18);
+}
+#splash .mb {
+  width: min(72vw, 320px);
+  min-height: 68px;
+  border: 1px solid rgba(255, 255, 255, .58);
+  border-radius: 22px;
+  background: linear-gradient(135deg, #fff0b1 0%, #76ddb9 100%);
+  box-shadow:
+    0 7px 0 #398e7f,
+    0 18px 30px rgba(7, 32, 48, .34),
+    inset 0 2px 0 rgba(255, 255, 255, .75);
+  color: #173e45;
+  font-size: 21px;
+}
+#splash .mb small {
+  color: #43696a;
+  font-size: 10px;
+}
+#splash .gr {
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(8, 28, 50, .74);
+  box-shadow: 0 7px 18px rgba(4, 20, 36, .18);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#splash .cp span {
+  border: 1px solid rgba(255, 255, 255, .11);
+  background: rgba(8, 28, 50, .68);
+  box-shadow: 0 5px 14px rgba(4, 20, 36, .12);
+}
+#ldc {
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(122, 220, 201, .22), transparent 28%),
+    linear-gradient(180deg, #1b6577 0%, #123d55 58%, #0a2a43 100%);
+}
+#ldc h2 {
+  color: #fff0a9;
+}
+
+/* HUD dalam game */
+#root > [style*="z-index: 70"] canvas {
+  filter: saturate(1.08) contrast(1.03) brightness(1.015);
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(1),
+#root > [style*="z-index: 70"] > div:nth-of-type(3) {
+  z-index: 4;
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(1) > div,
+#root > [style*="z-index: 70"] > div:nth-of-type(3) > div {
+  border: 1px solid rgba(196, 234, 225, .16) !important;
+  box-shadow: 0 7px 18px rgba(5, 25, 42, .18), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(4) {
+  border: 1px solid rgba(255, 215, 129, .32) !important;
+  background: linear-gradient(135deg, rgba(42, 47, 91, .92), rgba(92, 44, 78, .92)) !important;
+  box-shadow: 0 8px 20px rgba(10, 19, 50, .24), inset 0 1px 0 rgba(255, 255, 255, .1) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffe1a1 !important;
+  font-size: 13px !important;
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(5) {
+  border: 2px solid rgba(222, 251, 237, .72) !important;
+  background: radial-gradient(circle, rgba(113, 220, 188, .22), rgba(22, 92, 106, .32)) !important;
+  box-shadow: 0 8px 22px rgba(5, 29, 48, .28), inset 0 0 18px rgba(255, 255, 255, .12) !important;
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(6) {
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 18px;
+  background: rgba(8, 34, 49, .68);
+  box-shadow: 0 8px 20px rgba(5, 25, 42, .18);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(7) {
+  border-radius: 72px 72px 24px 24px;
+  filter: drop-shadow(0 12px 16px rgba(5, 23, 38, .28));
+}
+#root > [style*="z-index: 70"] > div:nth-of-type(7) button {
+  border: 1px solid rgba(255, 255, 255, .24) !important;
+  box-shadow: 0 7px 16px rgba(5, 25, 42, .24), inset 0 1px 0 rgba(255, 255, 255, .18) !important;
+  text-shadow: 0 1px 2px rgba(5, 25, 42, .5);
+}
+#mgear {
+  display: none;
+}
+#mfps {
+  color: #a5eccf;
+  border: 1px solid rgba(165, 236, 207, .16);
+  background: rgba(8, 34, 49, .62) !important;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+
+@media (max-width: 480px) {
+  #splash .ct {
+    top: 48%;
+  }
+  #splash .lg {
+    font-size: clamp(40px, 14vw, 56px);
+  }
+  #splash .mb {
+    width: min(78vw, 300px);
+  }
+  #root > [style*="z-index: 70"] > div:nth-of-type(4) {
+    max-width: calc(100vw - 28px);
+    font-size: 11px !important;
+  }
+}
 .fk-settings-row b,.fk-hud-scale b,.fk-hud-edit b { display:block;color:#e7f2f8;font:800 12px system-ui }
 .fk-settings-row small,.fk-hud-scale small,.fk-hud-edit small { display:block;margin-top:3px;color:#8da4ba;font:600 10px system-ui }
 .fk-switch { position:relative;width:52px;height:44px;min-height:44px!important;flex:0 0 52px;padding:0;border:0;border-radius:14px;background:transparent }
@@ -1022,6 +1206,93 @@ html[data-fk-store-open=true] #mgear { display:none!important }
   color:#bdcec7!important;
   font:700 12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif!important;
 }
+#root .fk-store-preview {
+  grid-column:1/-1!important;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  margin-top:12px;
+  padding-top:13px;
+  border-top:1px solid rgba(217,199,154,.2);
+  text-align:left;
+}
+#root .fk-store-preview-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+#root .fk-store-preview-eyebrow {
+  color:#d9c79a;
+  font:900 10px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;
+  letter-spacing:.12em;
+}
+#root .fk-store-preview-note {
+  padding:4px 7px;
+  border:1px solid rgba(167,203,184,.22);
+  border-radius:999px;
+  color:#a7cbb8;
+  background:rgba(167,203,184,.07);
+  font:800 8px/1 system-ui,-apple-system,"Segoe UI",sans-serif;
+  letter-spacing:.045em;
+  white-space:nowrap;
+}
+#root .fk-store-preview-intro {
+  max-width:58ch;
+  margin:7px 0 11px!important;
+  color:#aebfb8!important;
+  font:600 11px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif!important;
+}
+#root .fk-store-preview-items {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+}
+#root .fk-store-preview-item {
+  position:relative;
+  min-width:0;
+  min-height:128px;
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  padding:11px 10px 9px;
+  border:1px solid rgba(167,203,184,.17);
+  border-radius:14px;
+  background:linear-gradient(155deg,rgba(31,67,68,.72),rgba(12,35,46,.86));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.045);
+}
+#root .fk-store-preview-item-icon {
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  margin-bottom:9px;
+  border:1px solid rgba(217,199,154,.2);
+  border-radius:11px;
+  background:rgba(217,199,154,.08);
+  font-size:19px;
+}
+#root .fk-store-preview-item > b {
+  color:#e8e4d1;
+  font:800 11px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+#root .fk-store-preview-item-copy {
+  margin-top:4px;
+  color:#9fb5ac;
+  font:600 9px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+#root .fk-store-preview-item-status {
+  margin-top:auto;
+  padding-top:8px;
+  color:#d9c79a;
+  font:700 9px/1 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+#root .fk-store-preview-foot {
+  margin-top:10px;
+  color:#849d96;
+  font:600 9px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
 
 @media (max-aspect-ratio:1/1) {
   #root [data-fk-store-content] { flex-direction:column!important;gap:8px!important;padding:8px!important }
@@ -1068,6 +1339,24 @@ html[data-fk-store-open=true] #mgear { display:none!important }
   #root [data-fk-store-empty-icon] { grid-column:1!important;grid-row:1!important;margin:0 auto!important }
   #root [data-fk-store-empty-title] { grid-column:1!important;grid-row:2!important }
   #root [data-fk-store-empty-copy] { grid-column:1!important;grid-row:3!important;margin:0 auto!important }
+}
+@media (max-width:520px) {
+  #root .fk-store-preview-head { align-items:flex-start;flex-direction:column;gap:6px }
+  #root .fk-store-preview-items {
+    display:flex;
+    overflow-x:auto;
+    gap:8px;
+    padding:1px 1px 8px;
+    margin:0 -1px;
+    scrollbar-width:thin;
+    scrollbar-color:rgba(167,203,184,.25) transparent;
+    scroll-snap-type:x proximity;
+  }
+  #root .fk-store-preview-item {
+    flex:0 0 min(42vw,156px);
+    min-height:136px;
+    scroll-snap-align:start;
+  }
 }
 @media (max-width:700px) and (orientation:landscape) {
   #root [data-fk-store-sidebar] { width:126px!important;flex-basis:126px!important }
