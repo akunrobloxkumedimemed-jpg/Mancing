@@ -562,72 +562,6 @@
   }
 
   function markStoreUi(root) {
-    var storePreviews = {
-      "Gacha Rumah": {
-        eyebrow: "RUANG & DEKOR",
-        intro: "Bangun sudut santai di tepi laut dengan dekor yang kamu kumpulkan.",
-        items: [
-          ["🏡", "Rumah pemancing", "Pondok kecil untuk pulang setelah melaut"],
-          ["🪵", "Dekor dermaga", "Atur suasana di sekitar rumahmu"],
-          ["🐠", "Akuarium", "Pamerkan ikan favorit hasil tangkapan"]
-        ]
-      },
-      "Etalase": {
-        eyebrow: "KOLEKSI KARAKTER",
-        intro: "Atur penampilan dan lihat koleksi pakaianmu dalam satu tempat.",
-        items: [
-          ["🧥", "Setelan", "Padukan pakaian dari koleksimu"],
-          ["🎨", "Pilihan warna", "Temukan kombinasi warna yang pas"],
-          ["📸", "Gaya favorit", "Simpan tampilan andalanmu"]
-        ]
-      },
-      "Pet": {
-        eyebrow: "TEMAN PERJALANAN",
-        intro: "Kenali teman kecil yang bisa menemani petualanganmu di pulau.",
-        items: [
-          ["🐢", "Teman laut", "Kumpulkan teman dengan karakter unik"],
-          ["🦀", "Perawatan", "Rawat dan ajak mereka bertualang"],
-          ["🪸", "Koleksi habitat", "Temukan suasana yang cocok untuk mereka"]
-        ]
-      },
-      "Aksesoris": {
-        eyebrow: "DETAIL PEMANCING",
-        intro: "Tambahkan sentuhan kecil yang bikin penampilanmu terasa personal.",
-        items: [
-          ["🧢", "Topi & helm", "Lengkapi gaya saat menjelajah"],
-          ["🕶️", "Kacamata", "Pilih aksesori dengan warna favoritmu"],
-          ["✨", "Efek visual", "Aksen ringan untuk karakter dan perlengkapan"]
-        ]
-      },
-      "Set Aksesoris": {
-        eyebrow: "PAKET GAYA",
-        intro: "Lihat set bertema yang menyatukan aksesori dan suasana pulau.",
-        items: [
-          ["🌅", "Nelayan senja", "Warna hangat untuk sore di dermaga"],
-          ["🧭", "Penjelajah pulau", "Perlengkapan untuk perjalanan jauh"],
-          ["🎏", "Festival laut", "Aksen cerah untuk hari perayaan"]
-        ]
-      },
-      "Pass": {
-        eyebrow: "JALUR HADIAH",
-        intro: "Rencanakan hadiah dan target yang ingin kamu capai selama bermain.",
-        items: [
-          ["📅", "Rutinitas harian", "Tantangan kecil untuk sesi mancingmu"],
-          ["🪙", "Hadiah bertahap", "Lihat progres dan hadiah berikutnya"],
-          ["🏆", "Target musim", "Selesaikan tujuan dengan ritmemu sendiri"]
-        ]
-      },
-      "Tas": {
-        eyebrow: "PERLENGKAPAN",
-        intro: "Kelola kapasitas dan perlengkapan supaya perjalananmu lebih nyaman.",
-        items: [
-          ["🎒", "Ransel", "Ruang untuk menyimpan hasil tangkapan"],
-          ["🪱", "Slot umpan", "Atur umpan yang siap dipakai"],
-          ["🐟", "Koleksi ikan", "Tinjau ikan yang sudah kamu temukan"]
-        ]
-      }
-    };
-
     function setStoreOpen(open) {
       var html = document.documentElement;
       if (open) {
@@ -765,57 +699,6 @@
       if (emptyCard.children[0]) mark(emptyCard.children[0], "data-fk-store-empty-icon", "1");
       if (emptyCard.children[1]) mark(emptyCard.children[1], "data-fk-store-empty-title", "1");
       if (emptyCard.children[2]) mark(emptyCard.children[2], "data-fk-store-empty-copy", "1");
-      var previewData = storePreviews[activeTab];
-      var preview = emptyCard.querySelector(".fk-store-preview");
-      if (preview && preview.getAttribute("data-view") !== activeTab) {
-        preview.remove();
-        preview = null;
-      }
-      if (previewData && !preview) {
-        preview = document.createElement("section");
-        preview.className = "fk-store-preview";
-        preview.setAttribute("data-view", activeTab);
-        preview.setAttribute("aria-label", "Pratinjau kategori " + activeTab);
-
-        var previewHead = document.createElement("div");
-        previewHead.className = "fk-store-preview-head";
-        var eyebrow = document.createElement("span");
-        eyebrow.className = "fk-store-preview-eyebrow";
-        eyebrow.textContent = previewData.eyebrow;
-        var note = document.createElement("span");
-        note.className = "fk-store-preview-note";
-        note.textContent = "KONSEP · SEGERA HADIR";
-        previewHead.append(eyebrow, note);
-
-        var intro = document.createElement("p");
-        intro.className = "fk-store-preview-intro";
-        intro.textContent = previewData.intro;
-        var items = document.createElement("div");
-        items.className = "fk-store-preview-items";
-        previewData.items.forEach(function (item) {
-          var card = document.createElement("article");
-          card.className = "fk-store-preview-item";
-          var icon = document.createElement("span");
-          icon.className = "fk-store-preview-item-icon";
-          icon.setAttribute("aria-hidden", "true");
-          icon.textContent = item[0];
-          var title = document.createElement("b");
-          title.textContent = item[1];
-          var description = document.createElement("span");
-          description.className = "fk-store-preview-item-copy";
-          description.textContent = item[2];
-          var status = document.createElement("span");
-          status.className = "fk-store-preview-item-status";
-          status.textContent = "Segera hadir";
-          card.append(icon, title, description, status);
-          items.appendChild(card);
-        });
-        var foot = document.createElement("div");
-        foot.className = "fk-store-preview-foot";
-        foot.textContent = "Pratinjau konsep — belum tersedia untuk dibeli.";
-        preview.append(previewHead, intro, items, foot);
-        emptyCard.appendChild(preview);
-      }
     }
 
     catalog.querySelectorAll("div[style]").forEach(function (element) {
