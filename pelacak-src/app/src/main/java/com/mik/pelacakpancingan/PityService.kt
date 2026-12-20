@@ -93,6 +93,15 @@ class PityService : Service() {
     private var autoBlockUntil = 0L
     private var spamRunning = false
 
+    // ikuti ikan (fase Tarik dengan bar naik/turun)
+    private var followMode = false
+    private var followInvert = false
+    private var fastRunning = false
+    private var prevBc = -1f
+    private var lastFish = -1f
+    private var fishMiss = 0
+    private var followDbg = ""
+
     private var pityRaw = ""
     private var popupRaw = ""
 
@@ -414,7 +423,7 @@ class PityService : Service() {
     }
 
     private fun updateDebug() {
-        tvDebug.text = "OCR: $pityRaw | P: $popupRaw | B: $btnRaw ($btnState)"
+        tvDebug.text = "OCR: $pityRaw | P: $popupRaw | B: $btnRaw ($btnState)\nF: $followDbg"
     }
 
     private fun save() {
@@ -476,6 +485,191 @@ class PityService : Service() {
         }
     }
 
+    // ---------- Ikuti ikan ----------
+
+    private fun longestRun(ok: BooleanArray, maxGap: Int): IntArray? {
+        var bestS = -1
+        var bestE = -1
+        var st = -1
+        var last = -1
+        var gap = 0
+        for (i in ok.indices) {
+            if (ok[i]) {
+                if (st < 0) st = i
+                last = i
+                gap = 0
+            } else if (st >= 0) {
+                gap++
+                if (gap > maxGap) {
+                    if (bestS < 0 || last - st > bestE - bestS) {
+                        bestS = st
+                        bestE = last
+                    }
+                    st = -1
+                    gap = 0
+                }
+            }
+        }
+        if (st >= 0 && (bestS < 0 || last - st > bestE - bestS)) {
+            bestS = st
+            bestE = last
+        }
+        return if (bestS < 0) null else intArrayOf(bestS, bestE)
+    }
+
+    // Cari trek (teal), kotak (hijau), dan ikan (gelap) di layar. Hasil dalam piksel:
+    // [trekAtas, trekBawah, kotakAtas, kotakBawah, ikanY (-1 kalau tidak ketemu)]
+    private fun analyze(img: android.media.Image): FloatArray? {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        val s = maxOf(2, w / 600)
+        val x0 = (w * 0.35f).toInt()
+        val x1 = (w * 0.85f).toInt()
+        val y0 = (h * 0.20f).toInt()
+        val y1 = (h * 0.95f).toInt()
+        val cols = (x1 - x0) / s
+        val rows = (y1 - y0) / s
+        if (cols < 8 || rows < 8) return null
+
+        val code = ByteArray(rows * cols)
+        val colCnt = IntArray(cols)
+        for (r in 0 until rows) {
+            val base = (y0 + r * s) * rs
+            for (c in 0 until cols) {
+                val idx = base + (x0 + c * s) * ps
+                val pr = buf.get(idx).toInt() and 0xFF
+                val pg = buf.get(idx + 1).toInt() and 0xFF
+                val pb = buf.get(idx + 2).toInt() and 0xFF
+                var k = 0
+                if (pr < 80 && pg > 95 && (pb - pg) in 6..30) k = 1
+                else if (pg - pb >= 25 && pg - pr >= 15 && pg > 110) k = 2
+                else if (maxOf(pr, maxOf(pg, pb)) <= 62) k = 3
+                code[r * cols + c] = k.toByte()
+                if (k == 1 || k == 2) colCnt[c]++
+            }
+        }
+
+        val good = BooleanArray(cols) { colCnt[it] >= 0.25 * rows }
+        val cr = longestRun(good, 2) ?: return null
+        val tw = cr[1] - cr[0]
+        if (tw < 3) return null
+        val ca = cr[0] + (tw * 0.2f).toInt()
+        val cb = cr[1] - (tw * 0.2f).toInt()
+        if (cb <= ca) return null
+        val nC = cb - ca + 1
+
+        val rowOk = BooleanArray(rows)
+        val boxRow = BooleanArray(rows)
+        for (r in 0 until rows) {
+            var t = 0
+            var g = 0
+            for (c in ca..cb) {
+                val k = code[r * cols + c].toInt()
+                if (k == 1 || k == 2) t++
+                if (k == 2) g++
+            }
+            rowOk[r] = t >= 0.3 * nC
+            boxRow[r] = g >= 0.5 * nC
+        }
+        val rr = longestRun(rowOk, 14) ?: return null
+        var ya = rr[0]
+        var yb = rr[1]
+        // ikan menutupi teal di ujung trek: lebarkan trek sampai baris yang masih gelap (ikan)
+        val darkRow = BooleanArray(rows)
+        for (r in 0 until rows) {
+            var d = 0
+            for (c in ca..cb) if (code[r * cols + c].toInt() == 3) d++
+            darkRow[r] = d >= 0.15 * nC
+        }
+        while (ya > 0 && (darkRow[ya - 1] || (ya > 1 && darkRow[ya - 2]))) ya--
+        while (yb < rows - 1 && (darkRow[yb + 1] || (yb < rows - 2 && darkRow[yb + 2]))) yb++
+        val trackH = (yb - ya + 1) * s
+        if (trackH < h * 0.22f || trackH > h * 0.75f) return null
+
+        val br = BooleanArray(rows) { boxRow[it] && it >= ya && it <= yb }
+        val bb = longestRun(br, 2) ?: return null
+
+        val ys = ArrayList<Int>()
+        for (r in ya..yb) {
+            for (c in ca..cb) {
+                if (code[r * cols + c].toInt() == 3) ys.add(r)
+            }
+        }
+        var fish = -1f
+        if (ys.size >= 8) {
+            ys.sort()
+            fish = (y0 + ys[ys.size / 2] * s).toFloat()
+        }
+        return floatArrayOf(
+            (y0 + ya * s).toFloat(), (y0 + yb * s).toFloat(),
+            (y0 + bb[0] * s).toFloat(), (y0 + bb[1] * s).toFloat(), fish
+        )
+    }
+
+    // Satu langkah kontrol (~tiap 100 ms): tahan tombol sebagian waktu (PWM) supaya kotak ngikutin ikan
+    private fun followStep() {
+        val svc = AutoTapService.instance ?: return
+        val img = reader?.acquireLatestImage() ?: return
+        val res = try {
+            analyze(img)
+        } finally {
+            img.close()
+        }
+        if (res == null) {
+            followDbg = "trek tidak ketemu"
+            prevBc = -1f
+            return
+        }
+        val ht = (res[1] - res[0]).coerceAtLeast(1f)
+        val bc = (res[2] + res[3]) / 2f
+        var fish = res[4]
+        if (fish < 0f) {
+            fishMiss++
+            if (lastFish >= 0f && fishMiss < 6) fish = lastFish
+        } else {
+            fishMiss = 0
+            lastFish = fish
+        }
+        if (fish < 0f) {
+            followDbg = "ikan tidak ketemu"
+            prevBc = bc
+            return
+        }
+        val e = (bc - fish) / ht                          // + : ikan di atas kotak, perlu naik
+        val vUp = if (prevBc >= 0f) (prevBc - bc) / ht else 0f
+        prevBc = bc
+        val kp = prefs.getFloat("kp", 1.6f)
+        val kd = prefs.getFloat("kd", 6f)
+        val ff = prefs.getFloat("ff", 0.45f)
+        var duty = (ff + kp * e - kd * vUp).coerceIn(0f, 1f)   // peluang "tahan" agar kotak naik
+        if (followInvert) duty = 1f - duty                     // mode Gravitasi: tahan = turun
+        val dur = (duty * 105f).toLong()
+        followDbg = "kotak ${bc.toInt()} ikan ${fish.toInt()} trek ${ht.toInt()} tahan ${(duty * 100).toInt()}%"
+        if (dur >= 12L) {
+            val (x, y) = tapPoint()
+            svc.tap(x, y, dur)
+        }
+    }
+
+    private val fastRun = object : Runnable {
+        override fun run() {
+            if (destroyed || !autoOn || btnState != "tarik" || !followMode) {
+                fastRunning = false
+                return
+            }
+            try {
+                followStep()
+            } catch (e: Throwable) {
+                followDbg = "err " + e.javaClass.simpleName
+            }
+            handler.postDelayed(this, 100)
+        }
+    }
+
     private fun parseBtn(raw: String) {
         val t = raw.lowercase().replace('\n', ' ')
         btnRaw = t.take(16)
@@ -491,6 +685,10 @@ class PityService : Service() {
         }
         btnState = st
         btnTapMode = st == "tarik" && t.contains("cepat")
+        val up = t.contains("naik")
+        val down = t.contains("turun")
+        followMode = st == "tarik" && !btnTapMode && (up || down)
+        followInvert = down
         updateDebug()
         if (autoOn) autoStep(st)
     }
@@ -506,6 +704,13 @@ class PityService : Service() {
         if (btnTapMode && !spamRunning) {
             spamRunning = true
             handler.post(spamRun)
+        }
+        if (followMode && !fastRunning) {
+            fastRunning = true
+            prevBc = -1f
+            lastFish = -1f
+            fishMiss = 0
+            handler.post(fastRun)
         }
         val now = SystemClock.elapsedRealtime()
         if (now < autoBlockUntil) return

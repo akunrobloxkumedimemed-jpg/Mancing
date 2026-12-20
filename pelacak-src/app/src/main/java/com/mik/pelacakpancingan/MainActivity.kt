@@ -176,7 +176,7 @@ class MainActivity : Activity() {
         val autoTxt = text(
             "Mengikuti label tombol aksi: tahan Mancing buat lempar, diam saat Lepas!/Angkat, ketuk saat Strike!, " +
                 "ketuk cepat saat Tarik Tambang, ketuk Pegang dan layar 'Tap di mana saja'. " +
-                "Fase Tarik (kotak ngikutin ikan) belum otomatis, tetap kamu yang main. " +
+                "Fase Tarik dengan bar naik/turun diikuti otomatis (kotak ngikutin ikan). Mode lain (horizontal, rintangan, tembak ikan) masih manual. " +
                 "Butuh layanan Aksesibilitas 'Pelacak Pancingan Auto'. " +
                 "Kalau tombol di pengaturan abu-abu (Android 13+): Info aplikasi → ⋮ → Izinkan setelan terbatas. " +
                 "Nyalakan/matikan lewat tombol AUTO di overlay.",
