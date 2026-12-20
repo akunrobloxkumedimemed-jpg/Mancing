@@ -103,6 +103,8 @@ class PityService : Service() {
     private var lastFish = -1f
     private var fishMiss = 0
     private var followDbg = ""
+    private var lostFrames = 0
+    private var lastDuty = -1f
 
     private var pityRaw = ""
     private var popupRaw = ""
@@ -510,38 +512,9 @@ class PityService : Service() {
 
     // ---------- Ikuti ikan ----------
 
-    private fun longestRun(ok: BooleanArray, maxGap: Int): IntArray? {
-        var bestS = -1
-        var bestE = -1
-        var st = -1
-        var last = -1
-        var gap = 0
-        for (i in ok.indices) {
-            if (ok[i]) {
-                if (st < 0) st = i
-                last = i
-                gap = 0
-            } else if (st >= 0) {
-                gap++
-                if (gap > maxGap) {
-                    if (bestS < 0 || last - st > bestE - bestS) {
-                        bestS = st
-                        bestE = last
-                    }
-                    st = -1
-                    gap = 0
-                }
-            }
-        }
-        if (st >= 0 && (bestS < 0 || last - st > bestE - bestS)) {
-            bestS = st
-            bestE = last
-        }
-        return if (bestS < 0) null else intArrayOf(bestS, bestE)
-    }
-
-    // Cari trek (teal), kotak (hijau), dan ikan (gelap) di layar. Hasil dalam piksel:
-    // [trekAtas, trekBawah, kotakAtas, kotakBawah, ikanY (-1 kalau tidak ketemu)]
+    // Cari kotak hijau (patokan), lalu garis cokelat bawah bar. Tinggi bar ≈ 0.535 tinggi layar.
+    // Tidak memakai warna air/teal karena warna air di beberapa zona nyaris sama dengan bar.
+    // Hasil dalam piksel: [trekAtas, trekBawah, kotakAtas, kotakBawah, ikanY (-1 kalau tidak ketemu)]
     private fun analyze(img: android.media.Image): FloatArray? {
         val w = img.width
         val h = img.height
@@ -552,14 +525,14 @@ class PityService : Service() {
         val s = maxOf(2, w / 600)
         val x0 = (w * 0.35f).toInt()
         val x1 = (w * 0.85f).toInt()
-        val y0 = (h * 0.20f).toInt()
-        val y1 = (h * 0.95f).toInt()
+        val y0 = (h * 0.15f).toInt()
+        val y1 = (h * 0.97f).toInt()
         val cols = (x1 - x0) / s
         val rows = (y1 - y0) / s
         if (cols < 8 || rows < 8) return null
 
+        // bit 1 = hijau (kotak), bit 2 = cokelat (garis bar), bit 4 = gelap (ikan)
         val code = ByteArray(rows * cols)
-        val colCnt = IntArray(cols)
         for (r in 0 until rows) {
             val base = (y0 + r * s) * rs
             for (c in 0 until cols) {
@@ -568,58 +541,102 @@ class PityService : Service() {
                 val pg = buf.get(idx + 1).toInt() and 0xFF
                 val pb = buf.get(idx + 2).toInt() and 0xFF
                 var k = 0
-                if (pr < 80 && pg > 95 && (pb - pg) in 6..30) k = 1
-                else if (pg - pb >= 25 && pg - pr >= 15 && pg > 110) k = 2
-                else if (maxOf(pr, maxOf(pg, pb)) <= 62) k = 3
+                if (pg - pb >= 25 && pg - pr >= 15 && pg > 110) k = 1
+                else if (pr in 50..85 && pg in 38..62 && pb in 28..52 && pr > pg && pg > pb) k = 2
+                else if (maxOf(pr, maxOf(pg, pb)) <= 62) k = 4
                 code[r * cols + c] = k.toByte()
-                if (k == 1 || k == 2) colCnt[c]++
             }
         }
 
-        val good = BooleanArray(cols) { colCnt[it] >= 0.25 * rows }
-        val cr = longestRun(good, 2) ?: return null
-        val tw = cr[1] - cr[0]
-        if (tw < 3) return null
-        val ca = cr[0] + (tw * 0.2f).toInt()
-        val cb = cr[1] - (tw * 0.2f).toInt()
-        if (cb <= ca) return null
-        val nC = cb - ca + 1
-
-        val rowOk = BooleanArray(rows)
-        val boxRow = BooleanArray(rows)
-        for (r in 0 until rows) {
-            var t = 0
-            var g = 0
-            for (c in ca..cb) {
-                val k = code[r * cols + c].toInt()
-                if (k == 1 || k == 2) t++
-                if (k == 2) g++
+        // komponen hijau terbesar yang berbentuk kotak tegak
+        val seen = BooleanArray(rows * cols)
+        val queue = IntArray(rows * cols)
+        var bestArea = 0
+        var br0 = 0
+        var br1 = 0
+        var bc0 = 0
+        var bc1 = 0
+        for (start in 0 until rows * cols) {
+            if ((code[start].toInt() and 1) == 0 || seen[start]) continue
+            var qh = 0
+            var qt = 0
+            queue[qt++] = start
+            seen[start] = true
+            var minR = rows
+            var maxR = -1
+            var minC = cols
+            var maxC = -1
+            var area = 0
+            while (qh < qt) {
+                val p = queue[qh++]
+                val r = p / cols
+                val c = p % cols
+                area++
+                if (r < minR) minR = r
+                if (r > maxR) maxR = r
+                if (c < minC) minC = c
+                if (c > maxC) maxC = c
+                if (r > 0) {
+                    val q = p - cols
+                    if ((code[q].toInt() and 1) != 0 && !seen[q]) { seen[q] = true; queue[qt++] = q }
+                }
+                if (r < rows - 1) {
+                    val q = p + cols
+                    if ((code[q].toInt() and 1) != 0 && !seen[q]) { seen[q] = true; queue[qt++] = q }
+                }
+                if (c > 0) {
+                    val q = p - 1
+                    if ((code[q].toInt() and 1) != 0 && !seen[q]) { seen[q] = true; queue[qt++] = q }
+                }
+                if (c < cols - 1) {
+                    val q = p + 1
+                    if ((code[q].toInt() and 1) != 0 && !seen[q]) { seen[q] = true; queue[qt++] = q }
+                }
             }
-            rowOk[r] = t >= 0.3 * nC
-            boxRow[r] = g >= 0.5 * nC
+            val bw = (maxC - minC + 1) * s
+            val bh = (maxR - minR + 1) * s
+            val fill = area.toFloat() / ((maxR - minR + 1) * (maxC - minC + 1))
+            val ratio = bh.toFloat() / bw
+            if (fill >= 0.7f && bw >= 0.02f * w && bh >= 0.03f * h && ratio in 0.8f..8f && area > bestArea) {
+                bestArea = area
+                br0 = minR
+                br1 = maxR
+                bc0 = minC
+                bc1 = maxC
+            }
         }
-        val rr = longestRun(rowOk, 14) ?: return null
-        var ya = rr[0]
-        var yb = rr[1]
-        // ikan menutupi teal di ujung trek: lebarkan trek sampai baris yang masih gelap (ikan)
-        val darkRow = BooleanArray(rows)
-        for (r in 0 until rows) {
-            var d = 0
-            for (c in ca..cb) if (code[r * cols + c].toInt() == 3) d++
-            darkRow[r] = d >= 0.15 * nC
+        if (bestArea == 0) return null
+
+        val bwc = bc1 - bc0 + 1
+        var ca = bc0 + (bwc * 0.25f).toInt()
+        var cb = bc1 - (bwc * 0.25f).toInt()
+        if (cb < ca) {
+            ca = (bc0 + bc1) / 2
+            cb = ca
         }
-        while (ya > 0 && (darkRow[ya - 1] || (ya > 1 && darkRow[ya - 2]))) ya--
-        while (yb < rows - 1 && (darkRow[yb + 1] || (yb < rows - 2 && darkRow[yb + 2]))) yb++
-        val trackH = (yb - ya + 1) * s
-        if (trackH < h * 0.22f || trackH > h * 0.75f) return null
+        val n = cb - ca + 1
 
-        val br = BooleanArray(rows) { boxRow[it] && it >= ya && it <= yb }
-        val bb = longestRun(br, 2) ?: return null
+        // garis cokelat bawah bar: turun dari dasar kotak
+        var bot = -1
+        val lim = minOf(rows - 1, br1 + (0.6f * h / s).toInt())
+        for (r in br1..lim) {
+            var cnt = 0
+            for (c in ca..cb) if ((code[r * cols + c].toInt() and 2) != 0) cnt++
+            if (cnt >= 0.5 * n) {
+                bot = r
+                break
+            }
+        }
+        if (bot < 0) return null
+        var top = bot - (0.535f * h / s).toInt()
+        if (top < 0) top = 0
 
+        // ikan: median y piksel gelap di dalam bar
+        val t1 = bot - (0.03f * h / s).toInt()
         val ys = ArrayList<Int>()
-        for (r in ya..yb) {
+        for (r in top..t1) {
             for (c in ca..cb) {
-                if (code[r * cols + c].toInt() == 3) ys.add(r)
+                if ((code[r * cols + c].toInt() and 4) != 0) ys.add(r)
             }
         }
         var fish = -1f
@@ -628,8 +645,8 @@ class PityService : Service() {
             fish = (y0 + ys[ys.size / 2] * s).toFloat()
         }
         return floatArrayOf(
-            (y0 + ya * s).toFloat(), (y0 + yb * s).toFloat(),
-            (y0 + bb[0] * s).toFloat(), (y0 + bb[1] * s).toFloat(), fish
+            (y0 + top * s).toFloat(), (y0 + bot * s).toFloat(),
+            (y0 + br0 * s).toFloat(), (y0 + br1 * s).toFloat(), fish
         )
     }
 
@@ -676,6 +693,8 @@ class PityService : Service() {
             prevBc = -1f
             lastFish = -1f
             fishMiss = 0
+            lastDuty = -1f
+            lostFrames = 0
             followDbg = "tombol: $btnRaw ($btnState)"
             setStatus(followDbg)
             return
@@ -697,11 +716,23 @@ class PityService : Service() {
             return
         }
         if (res == null) {
-            followDbg = "Tarik: bar tidak ketemu"
-            prevBc = -1f
+            lostFrames++
+            val sv = svc
+            if (lostFrames <= 3 && lastDuty >= 0f) {
+                val d = (lastDuty * 105f).toLong()
+                if (d >= 12L) {
+                    val (x, y) = tapPoint()
+                    sv.tap(x, y, d)
+                }
+                followDbg = "Tarik: kotak tersembunyi, lanjut"
+            } else {
+                followDbg = "Tarik: kotak tidak ketemu"
+                prevBc = -1f
+            }
             setStatus(followDbg)
             return
         }
+        lostFrames = 0
         val r = res!!
         val ht = (r[1] - r[0]).coerceAtLeast(1f)
         val bc = (r[2] + r[3]) / 2f
@@ -727,6 +758,7 @@ class PityService : Service() {
         val ff = prefs.getFloat("ff", 0.45f)
         var duty = (ff + kp * e - kd * vUp).coerceIn(0f, 1f)   // peluang "tahan" agar kotak naik
         if (followInvert) duty = 1f - duty                     // mode Gravitasi: tahan = turun
+        lastDuty = duty
         val dur = (duty * 105f).toLong()
         var ok = true
         if (dur >= 12L) {
