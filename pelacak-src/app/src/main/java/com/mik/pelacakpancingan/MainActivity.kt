@@ -30,7 +30,12 @@ class MainActivity : Activity() {
     private val defs = floatArrayOf(90f, 84f, 95.5f, 92.5f)
     private val names = arrayOf("Kiri %", "Atas %", "Kanan %", "Bawah %")
     private val fields = ArrayList<EditText>()
-    private lateinit var etOdds: EditText
+    private lateinit var etOddsM: EditText
+    private lateinit var etOddsS: EditText
+    private lateinit var etInt: EditText
+    private lateinit var etAx: EditText
+    private lateinit var etAy: EditText
+    private lateinit var tvAutoStatus: TextView
     private var notifAsked = false
 
     private val cBg = Color.rgb(14, 18, 36)
@@ -116,7 +121,7 @@ class MainActivity : Activity() {
         titles.orientation = LinearLayout.VERTICAL
         titles.setPadding(dp(14f), 0, 0, 0)
         titles.addView(text("Pelacak Pancingan", 22f, Color.WHITE, true))
-        titles.addView(text("Hitung lemparan sampai Mythic/Secret", 12.5f, cMuted))
+        titles.addView(text("Hitung tarikan sampai Mythic/Secret", 12.5f, cMuted))
         head.addView(titles)
         root.addView(head)
         addGap(root, 18f)
@@ -136,23 +141,72 @@ class MainActivity : Activity() {
 
         // kartu: peluang
         val odds = card()
-        odds.addView(text("Peluang Mythic/Secret", 13f, cGold, true))
+        odds.addView(text("Peluang per tarikan", 13f, cGold, true))
         val oddsTxt = text(
-            "Tebakan awal peluang per lempar. Makin banyak lemparan tercatat, hitungan otomatis makin pakai data aslimu. " +
+            "Tebakan awal. Makin banyak tarikan tercatat, hitungan otomatis makin pakai data aslimu. " +
                 "Kalau tahu angka aslinya dari game, isi di sini.",
             12.5f, cMuted
         )
         oddsTxt.setPadding(0, dp(4f), 0, dp(10f))
         odds.addView(oddsTxt)
-        val orow = LinearLayout(this)
-        orow.orientation = LinearLayout.HORIZONTAL
-        orow.gravity = Gravity.CENTER_VERTICAL
-        orow.addView(text("1 in ", 16f, Color.WHITE, true))
-        etOdds = input(prefs.getInt("oddsTop", 400).toString(), false)
-        orow.addView(etOdds, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        orow.addView(text("  lempar", 13f, cMuted))
-        odds.addView(orow)
+        val r1 = LinearLayout(this)
+        r1.orientation = LinearLayout.HORIZONTAL
+        r1.gravity = Gravity.CENTER_VERTICAL
+        r1.addView(text("Mythic  1 in ", 14f, Color.WHITE, true))
+        etOddsM = input(prefs.getInt("oddsM", 400).toString(), false)
+        r1.addView(etOddsM, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        odds.addView(r1)
+        addGap(odds, 8f)
+        val r2 = LinearLayout(this)
+        r2.orientation = LinearLayout.HORIZONTAL
+        r2.gravity = Gravity.CENTER_VERTICAL
+        r2.addView(text("Secret  1 in ", 14f, Color.WHITE, true))
+        etOddsS = input(prefs.getInt("oddsS", 2000).toString(), false)
+        r2.addView(etOddsS, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        odds.addView(r2)
         root.addView(odds)
+        addGap(root, 12f)
+
+        // kartu: auto mancing
+        val auto = card()
+        auto.addView(text("Auto Mancing", 13f, cCyan, true))
+        tvAutoStatus = text("", 12.5f, cMuted)
+        tvAutoStatus.setPadding(0, dp(4f), 0, dp(6f))
+        auto.addView(tvAutoStatus)
+        val autoTxt = text(
+            "Mengikuti label tombol aksi: tahan Mancing buat lempar, diam saat Lepas!/Angkat, ketuk saat Strike!, " +
+                "ketuk cepat saat Tarik Tambang, ketuk Pegang dan layar 'Tap di mana saja'. " +
+                "Fase Tarik (kotak ngikutin ikan) belum otomatis, tetap kamu yang main. " +
+                "Butuh layanan Aksesibilitas 'Pelacak Pancingan Auto'. " +
+                "Kalau tombol di pengaturan abu-abu (Android 13+): Info aplikasi → ⋮ → Izinkan setelan terbatas. " +
+                "Nyalakan/matikan lewat tombol AUTO di overlay.",
+            12f, cMuted
+        )
+        autoTxt.setPadding(0, 0, 0, dp(10f))
+        auto.addView(autoTxt)
+        auto.addView(bigButton("Buka Pengaturan Aksesibilitas", Color.WHITE, Color.argb(60, 92, 225, 230), cCyan) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        addGap(auto, 10f)
+        val ar = LinearLayout(this)
+        ar.orientation = LinearLayout.HORIZONTAL
+        val cells = arrayOf("Tahan lempar (ms)", "Tap X %", "Tap Y %")
+        val ets = arrayOf(
+            input(prefs.getFloat("ahold", 1000f).toInt().toString(), false),
+            input(prefs.getFloat("ax", 91f).toString(), true),
+            input(prefs.getFloat("ay", 84f).toString(), true)
+        )
+        etInt = ets[0]; etAx = ets[1]; etAy = ets[2]
+        for (i in 0..2) {
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+            cell.setPadding(if (i > 0) dp(8f) else 0, 0, 0, 0)
+            cell.addView(text(cells[i], 11f, cMuted))
+            cell.addView(ets[i])
+            ar.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        auto.addView(ar)
+        root.addView(auto)
         addGap(root, 12f)
 
         // kartu: area baca counter
@@ -201,17 +255,24 @@ class MainActivity : Activity() {
         setContentView(sv)
     }
 
+    override fun onResume() {
+        super.onResume()
+        val on = AutoTapService.instance != null
+        tvAutoStatus.text = if (on) "Status: layanan aktif ✓" else "Status: layanan belum aktif"
+        tvAutoStatus.setTextColor(if (on) Color.rgb(90, 220, 130) else Color.rgb(255, 160, 100))
+    }
+
     private fun confirmReset() {
         AlertDialog.Builder(this)
             .setTitle("Reset hitungan?")
-            .setMessage("Hitungan lempar, total, jumlah Mythic/Secret, dan riwayat akan dikosongkan.")
+            .setMessage("Hitungan tarikan, total, dan jumlah Mythic/Secret akan dikosongkan.")
             .setNegativeButton("Batal", null)
             .setPositiveButton("Reset") { _, _ ->
                 stopService(Intent(this, PityService::class.java))
                 getSharedPreferences("pity", MODE_PRIVATE).edit()
+                    .putInt("sM", 0).putInt("sS", 0)
+                    .putInt("tM", 0).putInt("tS", 0)
                     .putInt("cSince", 0).putInt("cTotal", 0)
-                    .putInt("cTop", 0).putInt("cLastTop", 0)
-                    .putString("hist", "")
                     .apply()
                 Toast.makeText(this, "Hitungan direset", Toast.LENGTH_SHORT).show()
             }
@@ -223,7 +284,11 @@ class MainActivity : Activity() {
         for (i in 0..3) {
             e.putFloat(keys[i], fields[i].text.toString().toFloatOrNull() ?: defs[i])
         }
-        e.putInt("oddsTop", (etOdds.text.toString().toIntOrNull() ?: 400).coerceIn(2, 100000))
+        e.putInt("oddsM", (etOddsM.text.toString().toIntOrNull() ?: 400).coerceIn(2, 1000000))
+        e.putInt("oddsS", (etOddsS.text.toString().toIntOrNull() ?: 2000).coerceIn(2, 1000000))
+        e.putFloat("ahold", (etInt.text.toString().toFloatOrNull() ?: 1000f).coerceIn(100f, 5000f))
+        e.putFloat("ax", (etAx.text.toString().toFloatOrNull() ?: 91f).coerceIn(0f, 100f))
+        e.putFloat("ay", (etAy.text.toString().toFloatOrNull() ?: 84f).coerceIn(0f, 100f))
         e.apply()
     }
 

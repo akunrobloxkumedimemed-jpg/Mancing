@@ -24,6 +24,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
@@ -32,9 +33,11 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlin.random.Random
 
 class PityService : Service() {
 
@@ -53,22 +56,13 @@ class PityService : Service() {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     private var overlay: LinearLayout? = null
-    private lateinit var tvBig: TextView
-    private lateinit var tvChance: TextView
-    private lateinit var tvEta: TextView
-    private lateinit var tvOdds: TextView
+    private lateinit var blockM: Block
+    private lateinit var blockS: Block
     private lateinit var tvStat: TextView
-    private lateinit var tvHist: TextView
     private lateinit var tvDebug: TextView
     private lateinit var tvToggle: TextView
+    private lateinit var tvAuto: TextView
     private lateinit var detail: LinearLayout
-    private var barFill: View? = null
-    private var barRest: View? = null
-
-    // estimasi waktu & riwayat
-    private val gaps = ArrayList<Double>()
-    private var lastCatchAt = 0L
-    private val hist = ArrayList<Int>()
     private var collapsed = false
 
     // counter pity di tombol Mancing (n/25)
@@ -77,14 +71,27 @@ class PityService : Service() {
     private var cand = -1
     private var candCount = 0
 
-    // hitungan tangkapan dari popup hasil
-    private var cSince = 0
+    // hitungan: tarikan sejak terakhir dapat, dan jumlah yang sudah didapat
+    private var sM = 0
+    private var sS = 0
+    private var tM = 0
+    private var tS = 0
     private var cTotal = 0
-    private var cTop = 0
-    private var cLastTop = 0
     private var lastRarity = "-"
     private var inPopup = false
     private var popupMiss = 0
+
+    // estimasi waktu
+    private val gaps = ArrayList<Double>()
+    private var lastCatchAt = 0L
+
+    // auto mancing (digerakkan oleh label tombol: Mancing / Lepas! / Angkat / Strike! / Tarik / Pegang)
+    private var autoOn = false
+    private var btnState = ""
+    private var btnTapMode = false
+    private var btnRaw = ""
+    private var autoBlockUntil = 0L
+    private var spamRunning = false
 
     private var pityRaw = ""
     private var popupRaw = ""
@@ -95,13 +102,19 @@ class PityService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("pity", MODE_PRIVATE)
-        cSince = prefs.getInt("cSince", 0)
+        if (prefs.contains("sM")) {
+            sM = prefs.getInt("sM", 0)
+            sS = prefs.getInt("sS", 0)
+        } else {
+            // migrasi dari versi lama (satu hitungan gabungan)
+            sM = prefs.getInt("cSince", 0)
+            sS = sM
+        }
+        tM = prefs.getInt("tM", 0)
+        tS = prefs.getInt("tS", 0)
         cTotal = prefs.getInt("cTotal", 0)
-        cTop = prefs.getInt("cTop", 0)
-        cLastTop = prefs.getInt("cLastTop", 0)
         max = prefs.getInt("max", 25)
         collapsed = prefs.getBoolean("collapsed", false)
-        prefs.getString("hist", "")!!.split(",").forEach { s -> s.toIntOrNull()?.let { hist.add(it) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -158,149 +171,170 @@ class PityService : Service() {
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
+    private val cMuted = Color.rgb(160, 172, 205)
+
     private fun pill(label: String, textColor: Int, fill: Int, onClick: () -> Unit): TextView {
         val t = TextView(this)
         t.text = label
         t.setTextColor(textColor)
-        t.textSize = 12f
+        t.textSize = 10.5f
         t.typeface = Typeface.DEFAULT_BOLD
         t.gravity = Gravity.CENTER
-        t.setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+        t.setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
         val g = GradientDrawable()
         g.setColor(fill)
-        g.cornerRadius = dp(20f).toFloat()
+        g.cornerRadius = dp(14f).toFloat()
         t.background = g
         t.setOnClickListener { onClick() }
         return t
     }
 
-    private fun line(size: Float, color: Int, bold: Boolean = false): TextView {
-        val t = TextView(this)
-        t.textSize = size
-        t.setTextColor(color)
-        if (bold) t.typeface = Typeface.DEFAULT_BOLD
-        t.setPadding(0, dp(2f), 0, 0)
-        return t
+    // Satu blok per kelas ikan: nama + angka besar, bar peluang, perkiraan sisa
+    private inner class Block(name: String, accent: Int) {
+        val root = LinearLayout(this@PityService)
+        val tvNum = TextView(this@PityService)
+        val tvEta = TextView(this@PityService)
+        val more = LinearLayout(this@PityService)
+        val fill = View(this@PityService)
+        val rest = View(this@PityService)
+
+        init {
+            root.orientation = LinearLayout.VERTICAL
+            root.setPadding(0, dp(6f), 0, 0)
+
+            val row = LinearLayout(this@PityService)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val tvName = TextView(this@PityService)
+            tvName.text = name
+            tvName.textSize = 10.5f
+            tvName.setTextColor(accent)
+            tvName.typeface = Typeface.DEFAULT_BOLD
+            tvName.letterSpacing = 0.1f
+            row.addView(tvName, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            tvNum.textSize = 24f
+            tvNum.typeface = Typeface.DEFAULT_BOLD
+            tvNum.setTextColor(Color.WHITE)
+            row.addView(tvNum)
+            root.addView(row)
+
+            more.orientation = LinearLayout.VERTICAL
+            val track = LinearLayout(this@PityService)
+            track.orientation = LinearLayout.HORIZONTAL
+            val tg = GradientDrawable()
+            tg.setColor(Color.argb(60, 255, 255, 255))
+            tg.cornerRadius = dp(3f).toFloat()
+            track.background = tg
+            val fg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(160, Color.red(accent), Color.green(accent), Color.blue(accent)), accent))
+            fg.cornerRadius = dp(3f).toFloat()
+            fill.background = fg
+            track.addView(fill, LinearLayout.LayoutParams(0, dp(5f), 0.01f))
+            track.addView(rest, LinearLayout.LayoutParams(0, dp(5f), 0.99f))
+            more.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5f)))
+            tvEta.textSize = 10f
+            tvEta.setTextColor(cMuted)
+            tvEta.setPadding(0, dp(2f), 0, 0)
+            more.addView(tvEta)
+            root.addView(more)
+        }
+
+        fun setBar(f: Double) {
+            val v = f.coerceIn(0.01, 1.0).toFloat()
+            (fill.layoutParams as LinearLayout.LayoutParams).weight = v
+            (rest.layoutParams as LinearLayout.LayoutParams).weight = 1f - v + 0.0001f
+            fill.requestLayout()
+        }
     }
 
     private fun buildOverlay() {
-        val gold = Color.rgb(255, 200, 87)
         val cyan = Color.rgb(92, 225, 230)
+        val gold = Color.rgb(255, 200, 87)
 
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(12f), dp(8f), dp(12f), dp(10f))
+        card.setPadding(dp(10f), dp(7f), dp(10f), dp(9f))
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(240, 27, 35, 66), Color.argb(240, 13, 18, 36))
+            intArrayOf(Color.argb(235, 27, 35, 66), Color.argb(235, 13, 18, 36))
         )
-        bg.cornerRadius = dp(18f).toFloat()
-        bg.setStroke(dp(1f), Color.argb(130, 255, 200, 87))
+        bg.cornerRadius = dp(16f).toFloat()
+        bg.setStroke(dp(1f), Color.argb(110, 255, 200, 87))
         card.background = bg
-        card.minimumWidth = dp(215f)
 
-        // header (juga jadi pegangan geser)
+        // header: judul (pegangan geser) + AUTO + lipat + tutup
         val header = LinearLayout(this)
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
         val title = TextView(this)
         title.text = "🎣 PELACAK"
-        title.textSize = 11f
+        title.textSize = 10f
         title.setTextColor(cyan)
         title.typeface = Typeface.DEFAULT_BOLD
-        title.letterSpacing = 0.12f
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tvAuto = pill("AUTO", Color.WHITE, Color.argb(70, 255, 255, 255)) { toggleAuto() }
+        header.addView(tvAuto)
+        header.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
         tvToggle = pill(if (collapsed) "+" else "–", Color.WHITE, Color.argb(70, 255, 255, 255)) { toggleCollapse() }
         header.addView(tvToggle)
-        val gap = View(this)
-        header.addView(gap, LinearLayout.LayoutParams(dp(6f), 1))
+        header.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
         header.addView(pill("✕", Color.WHITE, Color.argb(90, 220, 70, 70)) { stopSelf() })
         card.addView(header)
 
-        // angka besar
-        val bigRow = LinearLayout(this)
-        bigRow.orientation = LinearLayout.HORIZONTAL
-        bigRow.gravity = Gravity.BOTTOM
-        tvBig = TextView(this)
-        tvBig.textSize = 38f
-        tvBig.typeface = Typeface.DEFAULT_BOLD
-        tvBig.setTextColor(Color.WHITE)
-        bigRow.addView(tvBig)
-        val bigLabel = TextView(this)
-        bigLabel.text = "  lempar sejak\n  Mythic/Secret"
-        bigLabel.textSize = 11f
-        bigLabel.setTextColor(Color.rgb(170, 182, 214))
-        bigLabel.setPadding(0, 0, 0, dp(6f))
-        bigRow.addView(bigLabel)
-        card.addView(bigRow)
+        blockM = Block("MYTHIC", Color.rgb(255, 120, 200))
+        blockS = Block("SECRET", cyan)
+        card.addView(blockM.root)
+        card.addView(blockS.root)
 
-        // bar peluang yang sudah "terlewati"
-        val track = LinearLayout(this)
-        track.orientation = LinearLayout.HORIZONTAL
-        val tg = GradientDrawable()
-        tg.setColor(Color.argb(60, 255, 255, 255))
-        tg.cornerRadius = dp(4f).toFloat()
-        track.background = tg
-        val fill = View(this)
-        val fg = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.rgb(255, 160, 60), gold)
-        )
-        fg.cornerRadius = dp(4f).toFloat()
-        fill.background = fg
-        val rest = View(this)
-        track.addView(fill, LinearLayout.LayoutParams(0, dp(7f), 0.01f))
-        track.addView(rest, LinearLayout.LayoutParams(0, dp(7f), 0.99f))
-        barFill = fill
-        barRest = rest
-        val tlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7f))
-        tlp.topMargin = dp(2f)
-        card.addView(track, tlp)
-
-        // bagian yang bisa dilipat
         detail = LinearLayout(this)
         detail.orientation = LinearLayout.VERTICAL
-        tvChance = line(12f, Color.WHITE, true)
-        tvEta = line(11f, gold)
-        tvOdds = line(10.5f, Color.rgb(170, 182, 214))
-        tvStat = line(10.5f, Color.rgb(170, 182, 214))
-        tvHist = line(10.5f, Color.rgb(170, 182, 214))
-        tvDebug = line(9f, Color.rgb(110, 120, 150))
-        detail.addView(tvChance)
-        detail.addView(tvEta)
-        detail.addView(tvOdds)
+        detail.setPadding(0, dp(6f), 0, 0)
+        tvStat = TextView(this)
+        tvStat.textSize = 10f
+        tvStat.setTextColor(cMuted)
         detail.addView(tvStat)
-        detail.addView(tvHist)
+        val legend = TextView(this)
+        legend.text = "Angka besar = tarikan sejak terakhir dapat. ±N lagi = rata-rata sisa tarikan."
+        legend.textSize = 9f
+        legend.setTextColor(Color.rgb(120, 130, 160))
+        legend.setPadding(0, dp(2f), 0, 0)
+        detail.addView(legend)
+        tvDebug = TextView(this)
+        tvDebug.textSize = 8.5f
+        tvDebug.setTextColor(Color.rgb(100, 110, 140))
+        tvDebug.setPadding(0, dp(2f), 0, 0)
         detail.addView(tvDebug)
 
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        row.setPadding(0, dp(8f), 0, 0)
+        row.setPadding(0, dp(6f), 0, 0)
         row.addView(pill("+1", Color.WHITE, Color.argb(90, 92, 225, 230)) { manual(1) })
-        row.addView(View(this), LinearLayout.LayoutParams(dp(6f), 1))
+        row.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
         row.addView(pill("−1", Color.WHITE, Color.argb(70, 255, 255, 255)) { manual(-1) })
-        row.addView(View(this), LinearLayout.LayoutParams(dp(6f), 1))
-        row.addView(pill("Reset 0", gold, Color.argb(60, 255, 200, 87)) { manualReset() })
+        row.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
+        row.addView(pill("M0", Color.rgb(255, 120, 200), Color.argb(50, 255, 120, 200)) { resetM() })
+        row.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
+        row.addView(pill("S0", cyan, Color.argb(50, 92, 225, 230)) { resetS() })
         detail.addView(row)
         card.addView(detail)
-        detail.visibility = if (collapsed) View.GONE else View.VISIBLE
+        applyCollapse()
 
+        // lebar dikunci supaya overlay tetap kecil
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(190f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = dp(16f)
-        lp.y = dp(70f)
+        lp.x = dp(12f)
+        lp.y = dp(60f)
 
         var sx = 0
         var sy = 0
         var tx = 0f
         var ty = 0f
-        val drag = View.OnTouchListener { _, e ->
+        title.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = lp.x; sy = lp.y; tx = e.rawX; ty = e.rawY
@@ -313,39 +347,42 @@ class PityService : Service() {
             }
             true
         }
-        title.setOnTouchListener(drag)
-        bigRow.setOnTouchListener(drag)
 
         wm.addView(card, lp)
         overlay = card
+        updateAutoPill()
+    }
+
+    private fun applyCollapse() {
+        val v = if (collapsed) View.GONE else View.VISIBLE
+        blockM.more.visibility = v
+        blockS.more.visibility = v
+        detail.visibility = v
+        tvToggle.text = if (collapsed) "+" else "–"
     }
 
     private fun toggleCollapse() {
         collapsed = !collapsed
-        detail.visibility = if (collapsed) View.GONE else View.VISIBLE
-        tvToggle.text = if (collapsed) "+" else "–"
+        applyCollapse()
         prefs.edit().putBoolean("collapsed", collapsed).apply()
     }
 
     // ---------- Perkiraan peluang ----------
 
-    // Peluang per lempar: gabungan tebakan awal (1 in X dari pengaturan, bobot 100 lempar)
-    // dengan data nyata yang sudah tercatat. Makin banyak lemparan, makin dipercaya data nyata.
-    private fun rate(): Double {
-        val x = prefs.getInt("oddsTop", 400).coerceIn(2, 100000)
+    // Peluang per tarikan: tebakan awal (1 in X dari pengaturan, bobot 100 tarikan)
+    // digabung dengan data nyata. Makin banyak tarikan tercatat, makin dipercaya data nyata.
+    private fun rate(cnt: Int, key: String, def: Int): Double {
+        val x = prefs.getInt(key, def).coerceIn(2, 1000000)
         val w = 100.0
-        val p = (cTop + w / x) / (cTotal + w)
-        return p.coerceIn(0.0001, 0.9)
+        return ((cnt + w / x) / (cTotal + w)).coerceIn(0.00001, 0.9)
     }
 
     private fun chance(p: Double, n: Int): Double = 1.0 - Math.pow(1.0 - p, n.toDouble())
 
-    private fun medianCasts(p: Double): Int =
-        Math.ceil(Math.log(0.5) / Math.log(1.0 - p)).toInt().coerceAtLeast(1)
-
-    private fun pct(v: Double): String {
-        val s = v * 100.0
-        return if (s < 10.0) String.format(java.util.Locale.US, "%.1f%%", s) else "${Math.round(s)}%"
+    private fun fmtN(n: Int): String = when {
+        n >= 10000 -> "${n / 1000}rb"
+        n >= 1000 -> String.format(java.util.Locale.US, "%.1frb", n / 1000.0)
+        else -> "$n"
     }
 
     private fun fmtTime(sec: Double): String {
@@ -357,44 +394,35 @@ class PityService : Service() {
         }
     }
 
-    private fun setBar(f: Double) {
-        val v = f.coerceIn(0.01, 1.0).toFloat()
-        (barFill?.layoutParams as? LinearLayout.LayoutParams)?.weight = v
-        (barRest?.layoutParams as? LinearLayout.LayoutParams)?.weight = 1f - v + 0.0001f
-        barFill?.requestLayout()
+    private fun fillBlock(b: Block, since: Int, p: Double, g: Double) {
+        b.tvNum.text = "$since"
+        b.setBar(chance(p, since))
+        val left = Math.round(1.0 / p).toInt()
+        var s = "±${fmtN(left)} tarikan lagi"
+        if (g > 0.0) s += " · ≈${fmtTime(left * g)}"
+        b.tvEta.text = s
     }
 
     private fun refreshUi() {
-        val p = rate()
-        val oneIn = Math.round(1.0 / p).toInt()
-        val near = cur >= 0 && max - cur in 0..3
-
-        tvBig.text = "$cSince"
-        tvBig.setTextColor(if (near) Color.rgb(255, 200, 60) else Color.WHITE)
-        setBar(chance(p, cSince))
-
-        tvChance.text = "Dalam 10 lempar: ${pct(chance(p, 10))} · 50: ${pct(chance(p, 50))} · 100: ${pct(chance(p, 100))}"
-        val n50 = medianCasts(p)
         val g = if (gaps.size >= 2) gaps.average() else 0.0
-        tvEta.text = if (g > 0.0) "50% dapat dalam ±$n50 lempar (≈ ${fmtTime(n50 * g)})"
-        else "50% dapat dalam ±$n50 lempar"
-        tvOdds.text = "Perkiraan peluang: 1 in $oneIn · sudah lewat ${pct(chance(p, cSince))}"
+        fillBlock(blockM, sM, rate(tM, "oddsM", 400), g)
+        fillBlock(blockS, sS, rate(tS, "oddsS", 2000), g)
+        val near = cur >= 0 && max - cur in 0..3
         val pity = if (cur < 0) "membaca…" else "$cur/$max"
-        tvStat.text = "Pity: $pity · Terakhir: $lastRarity · Total: $cTotal · Top: ${cTop}x"
-        tvHist.text = if (hist.isEmpty()) "" else "Jarak Mythic/Secret: " + hist.asReversed().joinToString(" · ")
-        tvHist.visibility = if (hist.isEmpty()) View.GONE else View.VISIBLE
+        tvStat.setTextColor(if (near) Color.rgb(255, 200, 60) else cMuted)
+        tvStat.text = "Pity $pity · Terakhir: $lastRarity\nTotal $cTotal · Mythic ${tM}x · Secret ${tS}x"
     }
 
     private fun updateDebug() {
-        tvDebug.text = "OCR: $pityRaw | P: $popupRaw"
+        tvDebug.text = "OCR: $pityRaw | P: $popupRaw | B: $btnRaw ($btnState)"
     }
 
     private fun save() {
         prefs.edit()
-            .putInt("cSince", cSince).putInt("cTotal", cTotal)
-            .putInt("cTop", cTop).putInt("cLastTop", cLastTop)
+            .putInt("sM", sM).putInt("sS", sS)
+            .putInt("tM", tM).putInt("tS", tS)
+            .putInt("cTotal", cTotal)
             .putInt("max", max)
-            .putString("hist", hist.joinToString(","))
             .apply()
     }
 
@@ -404,17 +432,124 @@ class PityService : Service() {
         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
+    // ---------- Auto mancing ----------
+
+    private fun updateAutoPill() {
+        val g = GradientDrawable()
+        g.cornerRadius = dp(14f).toFloat()
+        g.setColor(if (autoOn) Color.rgb(46, 160, 90) else Color.argb(70, 255, 255, 255))
+        tvAuto.background = g
+    }
+
+    private fun toggleAuto() {
+        if (!autoOn) {
+            if (AutoTapService.instance == null) {
+                Toast.makeText(this, "Aktifkan layanan 'Pelacak Pancingan Auto' di Aksesibilitas dulu", Toast.LENGTH_LONG).show()
+                val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { startActivity(i) } catch (e: Throwable) { }
+                return
+            }
+            autoOn = true
+            autoBlockUntil = 0L
+        } else {
+            autoOn = false
+        }
+        updateAutoPill()
+    }
+
+    private fun tapPoint(): Pair<Float, Float> {
+        val (w, h) = realSize()
+        return Pair(w * prefs.getFloat("ax", 91f) / 100f, h * prefs.getFloat("ay", 84f) / 100f)
+    }
+
+    // Ketuk cepat selama fase "Tarik Tambang" (tombol bertuliskan "tap cepat!")
+    private val spamRun = object : Runnable {
+        override fun run() {
+            if (destroyed || !autoOn || btnState != "tarik" || !btnTapMode) {
+                spamRunning = false
+                return
+            }
+            val (x, y) = tapPoint()
+            AutoTapService.instance?.tap(x, y, 40L)
+            handler.postDelayed(this, 110)
+        }
+    }
+
+    private fun parseBtn(raw: String) {
+        val t = raw.lowercase().replace('\n', ' ')
+        btnRaw = t.take(16)
+        val st = when {
+            t.contains("strike") -> "strike"
+            t.contains("di mana") || t.contains("lanjut") -> "reveal"
+            t.contains("tarik") -> "tarik"
+            t.contains("angkat") -> "angkat"
+            t.contains("pegang") -> "pegang"
+            t.contains("lepas") -> "lepas"
+            t.contains("manc") -> "mancing"
+            else -> ""
+        }
+        btnState = st
+        btnTapMode = st == "tarik" && t.contains("cepat")
+        updateDebug()
+        if (autoOn) autoStep(st)
+    }
+
+    private fun autoStep(st: String) {
+        val svc = AutoTapService.instance
+        if (svc == null) {
+            autoOn = false
+            updateAutoPill()
+            Toast.makeText(this, "Layanan auto mati, AUTO dihentikan", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (btnTapMode && !spamRunning) {
+            spamRunning = true
+            handler.post(spamRun)
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now < autoBlockUntil) return
+        val (x, y) = tapPoint()
+        when (st) {
+            "mancing" -> {
+                val hold = prefs.getFloat("ahold", 1000f).toLong().coerceIn(100L, 5000L)
+                svc.tap(x, y, hold)
+                autoBlockUntil = now + hold + 2500L
+            }
+            "strike" -> {
+                svc.tap(x, y, 60L)
+                autoBlockUntil = now + 700L
+            }
+            "pegang" -> {
+                svc.tap(x, y, 60L)
+                autoBlockUntil = now + 1200L
+            }
+            "reveal" -> {
+                val (w, h) = realSize()
+                svc.tap(w * 0.5f, h * 0.5f, 60L)
+                autoBlockUntil = now + 1500L
+            }
+        }
+    }
+
     // ---------- Logika hitungan ----------
 
     private fun manual(d: Int) {
-        cSince = (cSince + d).coerceAtLeast(0)
+        sM = (sM + d).coerceAtLeast(0)
+        sS = (sS + d).coerceAtLeast(0)
         if (d > 0) cTotal += d
         save()
         refreshUi()
     }
 
-    private fun manualReset() {
-        cSince = 0
+    private fun resetM() {
+        sM = 0
+        save()
+        refreshUi()
+    }
+
+    private fun resetS() {
+        sS = 0
         save()
         refreshUi()
     }
@@ -430,18 +565,21 @@ class PityService : Service() {
         }
         lastCatchAt = now
 
-        cSince++
+        sM++
+        sS++
         cTotal++
         lastRarity = r.replaceFirstChar { it.uppercase() }
-        val top = r.startsWith("myth") || r.startsWith("secr") || r.startsWith("rahas") ||
-            r.startsWith("mitos") || r.startsWith("mitik")
-        if (top) {
-            cTop++
-            cLastTop = cSince
-            hist.add(cSince)
-            while (hist.size > 5) hist.removeAt(0)
-            cSince = 0
+        val isM = r.startsWith("myth") || r.startsWith("mitos") || r.startsWith("mitik")
+        val isS = r.startsWith("secr") || r.startsWith("rahas")
+        if (isM) {
+            tM++
+            sM = 0
             buzz(600)
+        }
+        if (isS) {
+            tS++
+            sS = 0
+            buzz(900)
         }
         save()
         refreshUi()
@@ -506,7 +644,7 @@ class PityService : Service() {
             } catch (e: Throwable) {
                 tvDebug.text = "err: " + e.javaClass.simpleName
             }
-            handler.postDelayed(this, 700)
+            handler.postDelayed(this, if (autoOn) 350L else 700L)
         }
     }
 
@@ -548,9 +686,15 @@ class PityService : Service() {
         return scaled
     }
 
-    private fun runOcr(bmp: Bitmap, isPity: Boolean) {
+    private fun runOcr(bmp: Bitmap, kind: Int) {
         recognizer.process(InputImage.fromBitmap(bmp, 0))
-            .addOnSuccessListener { if (isPity) parse(it.text) else parsePopup(it.text) }
+            .addOnSuccessListener {
+                when (kind) {
+                    0 -> parse(it.text)
+                    1 -> parsePopup(it.text)
+                    else -> parseBtn(it.text)
+                }
+            }
             .addOnFailureListener { tvDebug.text = "OCR gagal" }
             .addOnCompleteListener {
                 pending--
@@ -566,6 +710,7 @@ class PityService : Service() {
 
         var pityBmp: Bitmap? = null
         var popupBmp: Bitmap? = null
+        var btnBmp: Bitmap? = null
         try {
             val p = img.planes[0]
             val rowPixels = p.rowStride / p.pixelStride
@@ -580,18 +725,22 @@ class PityService : Service() {
             )
             // badge rarity di popup hasil tangkapan: "Rare · 1 in 30"
             popupBmp = region(full, iw, ih, 40f, 13f, 60f, 25f, 2)
+            // pojok kanan bawah: label tombol aksi (Mancing/Lepas!/Angkat/Strike!/Tarik/Pegang) + "Tap di mana saja"
+            btnBmp = region(full, iw, ih, 55f, 66f, 100f, 100f, 1)
             full.recycle()
         } finally {
             img.close()
         }
 
-        pending = 2
-        runOcr(pityBmp!!, true)
-        runOcr(popupBmp!!, false)
+        pending = 3
+        runOcr(pityBmp!!, 0)
+        runOcr(popupBmp!!, 1)
+        runOcr(btnBmp!!, 2)
     }
 
     override fun onDestroy() {
         destroyed = true
+        autoOn = false
         handler.removeCallbacksAndMessages(null)
         try { overlay?.let { wm.removeView(it) } } catch (e: Throwable) { }
         try { vd?.release() } catch (e: Throwable) { }
