@@ -1,0 +1,33 @@
+name: Build APK Pelacak
+on:
+  push:
+    paths:
+      - 'pelacak-src/**'
+      - '.github/workflows/build-pelacak.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Build APK
+        working-directory: pelacak-src
+        run: gradle assembleDebug --no-daemon
+      - name: Salin APK ke root repo
+        run: cp pelacak-src/app/build/outputs/apk/debug/app-debug.apk pelacak-pancingan.apk
+      - name: Commit APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f pelacak-pancingan.apk
+          git commit -m "build: update APK pelacak" || echo "tidak ada perubahan"
+          git push
