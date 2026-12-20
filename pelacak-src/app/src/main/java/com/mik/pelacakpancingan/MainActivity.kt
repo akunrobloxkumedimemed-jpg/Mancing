@@ -20,8 +20,8 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private val reqCapture = 100
-    private val keys = arrayOf("rl", "rt", "rr", "rb")
-    private val defs = floatArrayOf(90f, 88.5f, 95f, 93f)
+    private val keys = arrayOf("pl", "pt", "pr", "pb")
+    private val defs = floatArrayOf(90f, 84f, 95.5f, 92.5f)
     private val names = arrayOf("Kiri (%)", "Atas (%)", "Kanan (%)", "Bawah (%)")
     private val fields = ArrayList<EditText>()
     private var notifAsked = false
@@ -41,8 +41,8 @@ class MainActivity : Activity() {
         root.addView(title)
 
         val info = TextView(this)
-        info.text = "Membaca counter pity (contoh 🍀 0/25 di tombol Mancing) dari layar secara otomatis, lalu menampilkan sisa lemparan di jendela kecil melayang. Tidak menyentuh data atau memori game.\n\n" +
-            "Area baca (persen layar, mode landscape). Kalau overlay menampilkan OCR salah, geser angka di bawah ini."
+        info.text = "Menghitung lemparan sejak ikan Mythic/Secret terakhir dengan membaca popup hasil tangkapan (mis. Rare · 1 in 30) dari layar, plus membaca counter 🍀 n/25 di tombol Mancing. Tidak menyentuh data atau memori game.\n\n" +
+            "Area baca counter (persen layar, mode landscape). Kalau baris OCR di overlay kosong atau salah, geser angka di bawah ini."
         info.textSize = 13f
         info.setPadding(0, pad / 2, 0, pad / 2)
         root.addView(info)

@@ -46,7 +46,7 @@ class PityService : Service() {
     private var reader: ImageReader? = null
     private var capW = 0
     private var capH = 0
-    private var busy = false
+    private var pending = 0
     private var started = false
     private var destroyed = false
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -56,14 +56,23 @@ class PityService : Service() {
     private lateinit var tvSub: TextView
     private lateinit var tvDebug: TextView
 
+    // counter pity di tombol Mancing (n/25)
     private var cur = -1
     private var max = 25
     private var cand = -1
     private var candCount = 0
-    private var since = 0
-    private var total = 0
-    private var resets = 0
-    private var lastResetAt = 0
+
+    // hitungan tangkapan dari popup hasil
+    private var cSince = 0
+    private var cTotal = 0
+    private var cTop = 0
+    private var cLastTop = 0
+    private var lastRarity = "-"
+    private var inPopup = false
+    private var popupMiss = 0
+
+    private var pityRaw = ""
+    private var popupRaw = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -71,10 +80,10 @@ class PityService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("pity", MODE_PRIVATE)
-        since = prefs.getInt("since", 0)
-        total = prefs.getInt("total", 0)
-        resets = prefs.getInt("resets", 0)
-        lastResetAt = prefs.getInt("lastResetAt", 0)
+        cSince = prefs.getInt("cSince", 0)
+        cTotal = prefs.getInt("cTotal", 0)
+        cTop = prefs.getInt("cTop", 0)
+        cLastTop = prefs.getInt("cLastTop", 0)
         max = prefs.getInt("max", 25)
     }
 
@@ -119,7 +128,7 @@ class PityService : Service() {
         val n = Notification.Builder(this, "pity")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Pelacak Pancingan aktif")
-            .setContentText("Membaca counter pity dari layar")
+            .setContentText("Membaca hasil tangkapan dari layar")
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -209,18 +218,24 @@ class PityService : Service() {
     }
 
     private fun refreshUi() {
-        val remain = if (cur >= 0) max - cur else -1
-        tvMain.text = if (cur < 0) "Pity: membaca…" else "Pity $cur/$max · sisa $remain"
-        tvMain.setTextColor(if (remain in 0..3) Color.rgb(255, 200, 60) else Color.WHITE)
-        var s = "Lempar sejak reset: $since · total: $total · reset: ${resets}x"
-        if (resets > 0) s += " (terakhir di $lastResetAt)"
+        tvMain.text = "Sejak Mythic/Secret: $cSince lempar"
+        val near = cur >= 0 && max - cur in 0..3
+        tvMain.setTextColor(if (near) Color.rgb(255, 200, 60) else Color.WHITE)
+        val pity = if (cur < 0) "membaca…" else "$cur/$max"
+        var s = "Pity layar: $pity · Terakhir: $lastRarity"
+        s += "\nTotal: $cTotal · Mythic/Secret: ${cTop}x"
+        if (cTop > 0) s += " (terakhir di $cLastTop)"
         tvSub.text = s
+    }
+
+    private fun updateDebug() {
+        tvDebug.text = "OCR: $pityRaw | P: $popupRaw"
     }
 
     private fun save() {
         prefs.edit()
-            .putInt("since", since).putInt("total", total)
-            .putInt("resets", resets).putInt("lastResetAt", lastResetAt)
+            .putInt("cSince", cSince).putInt("cTotal", cTotal)
+            .putInt("cTop", cTop).putInt("cLastTop", cLastTop)
             .putInt("max", max)
             .apply()
     }
@@ -231,45 +246,60 @@ class PityService : Service() {
         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
-    // ---------- Logika pity ----------
+    // ---------- Logika hitungan ----------
 
     private fun manual(d: Int) {
-        val base = if (cur < 0) 0 else cur
-        val next = (base + d).coerceIn(0, max)
-        if (next > base) {
-            since += next - base
-            total += next - base
-        }
-        cur = next
+        cSince = (cSince + d).coerceAtLeast(0)
+        if (d > 0) cTotal += d
         save()
         refreshUi()
     }
 
     private fun manualReset() {
-        cur = 0
-        since = 0
+        cSince = 0
         save()
         refreshUi()
     }
 
-    private fun onAccepted(v: Int, m: Int) {
-        max = m
-        if (cur < 0) {
-            cur = v
-        } else if (v > cur) {
-            val d = v - cur
-            since += d
-            total += d
-            cur = v
-            if (max - cur in 0..3) buzz(250)
-        } else if (v < cur) {
-            resets++
-            lastResetAt = since
-            since = v
-            total += v
-            cur = v
+    private fun onCatch(r: String) {
+        cSince++
+        cTotal++
+        lastRarity = r.replaceFirstChar { it.uppercase() }
+        val top = r.startsWith("myth") || r.startsWith("secr") || r.startsWith("rahas") ||
+            r.startsWith("mitos") || r.startsWith("mitik")
+        if (top) {
+            cTop++
+            cLastTop = cSince
+            cSince = 0
             buzz(600)
         }
+        save()
+        refreshUi()
+    }
+
+    private fun parsePopup(raw: String) {
+        val t = raw.replace('\n', ' ')
+        popupRaw = t.take(22)
+        updateDebug()
+        val m = Regex("([A-Za-z]{3,12})\\W{0,4}[1lI]\\s*i[nm]\\s*[\\d.,]+", RegexOption.IGNORE_CASE).find(t)
+        if (m != null) {
+            popupMiss = 0
+            if (!inPopup) {
+                inPopup = true
+                onCatch(m.groupValues[1].lowercase())
+            }
+        } else {
+            popupMiss++
+            if (popupMiss >= 2) inPopup = false
+        }
+    }
+
+    private fun onAccepted(v: Int, m: Int) {
+        max = m
+        val prev = cur
+        cur = v
+        if (prev >= 0 && v < prev) buzz(400)
+        else if (prev >= 0 && v > prev && max - cur in 0..3) buzz(250)
         save()
         refreshUi()
     }
@@ -283,7 +313,8 @@ class PityService : Service() {
     }
 
     private fun parse(raw: String) {
-        tvDebug.text = "OCR: " + raw.replace("\n", " ").take(24)
+        pityRaw = raw.replace("\n", " ").take(14)
+        updateDebug()
         val t = raw.replace('\n', ' ')
             .replace('O', '0').replace('o', '0')
             .replace('l', '1').replace('I', '1')
@@ -336,42 +367,57 @@ class PityService : Service() {
         capH = h
     }
 
+    private fun region(full: Bitmap, iw: Int, ih: Int, l: Float, t: Float, r: Float, b: Float, scale: Int): Bitmap {
+        val x = (iw * l / 100f).toInt().coerceIn(0, iw - 16)
+        val y = (ih * t / 100f).toInt().coerceIn(0, ih - 16)
+        val cw = ((iw * r / 100f).toInt() - x).coerceIn(16, iw - x)
+        val ch = ((ih * b / 100f).toInt() - y).coerceIn(16, ih - y)
+        val crop = Bitmap.createBitmap(full, x, y, cw, ch)
+        val scaled = Bitmap.createScaledBitmap(crop, cw * scale, ch * scale, true)
+        if (scaled !== crop) crop.recycle()
+        return scaled
+    }
+
+    private fun runOcr(bmp: Bitmap, isPity: Boolean) {
+        recognizer.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener { if (isPity) parse(it.text) else parsePopup(it.text) }
+            .addOnFailureListener { tvDebug.text = "OCR gagal" }
+            .addOnCompleteListener {
+                pending--
+                bmp.recycle()
+            }
+    }
+
     private fun capture() {
-        if (busy) return
+        if (pending > 0) return
         val (w, h) = realSize()
         if (w != capW || h != capH) rebuild(w, h)
         val img = reader?.acquireLatestImage() ?: return
 
-        val bmp: Bitmap = try {
+        var pityBmp: Bitmap? = null
+        var popupBmp: Bitmap? = null
+        try {
             val p = img.planes[0]
             val rowPixels = p.rowStride / p.pixelStride
             val full = Bitmap.createBitmap(rowPixels, img.height, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(p.buffer)
             val iw = img.width
             val ih = img.height
-            val l = (iw * prefs.getFloat("rl", 90f) / 100f).toInt().coerceIn(0, iw - 16)
-            val t = (ih * prefs.getFloat("rt", 88.5f) / 100f).toInt().coerceIn(0, ih - 16)
-            val r = (iw * prefs.getFloat("rr", 95f) / 100f).toInt()
-            val b = (ih * prefs.getFloat("rb", 93f) / 100f).toInt()
-            val cw = (r - l).coerceIn(16, iw - l)
-            val ch = (b - t).coerceIn(16, ih - t)
-            val crop = Bitmap.createBitmap(full, l, t, cw, ch)
+            pityBmp = region(
+                full, iw, ih,
+                prefs.getFloat("pl", 90f), prefs.getFloat("pt", 84f),
+                prefs.getFloat("pr", 95.5f), prefs.getFloat("pb", 92.5f), 3
+            )
+            // badge rarity di popup hasil tangkapan: "Rare · 1 in 30"
+            popupBmp = region(full, iw, ih, 40f, 13f, 60f, 25f, 2)
             full.recycle()
-            val scaled = Bitmap.createScaledBitmap(crop, cw * 3, ch * 3, true)
-            if (scaled !== crop) crop.recycle()
-            scaled
         } finally {
             img.close()
         }
 
-        busy = true
-        recognizer.process(InputImage.fromBitmap(bmp, 0))
-            .addOnSuccessListener { parse(it.text) }
-            .addOnFailureListener { tvDebug.text = "OCR gagal" }
-            .addOnCompleteListener {
-                busy = false
-                bmp.recycle()
-            }
+        pending = 2
+        runOcr(pityBmp!!, true)
+        runOcr(popupBmp!!, false)
     }
 
     override fun onDestroy() {
