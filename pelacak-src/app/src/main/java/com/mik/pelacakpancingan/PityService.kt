@@ -62,6 +62,7 @@ class PityService : Service() {
     private lateinit var tvDebug: TextView
     private lateinit var tvToggle: TextView
     private lateinit var tvAuto: TextView
+    private lateinit var tvStatus: TextView
     private lateinit var detail: LinearLayout
     private var collapsed = false
 
@@ -71,7 +72,7 @@ class PityService : Service() {
     private var cand = -1
     private var candCount = 0
 
-    // hitungan: tarikan sejak terakhir dapat, dan jumlah yang sudah didapat
+    // hitungan: strike sejak terakhir dapat, dan jumlah yang sudah didapat
     private var sM = 0
     private var sS = 0
     private var tM = 0
@@ -94,7 +95,8 @@ class PityService : Service() {
     private var spamRunning = false
 
     // ikuti ikan (fase Tarik dengan bar naik/turun)
-    private var followMode = false
+    private var btnText = ""
+    private var btnHoriz = false
     private var followInvert = false
     private var fastRunning = false
     private var prevBc = -1f
@@ -289,6 +291,14 @@ class PityService : Service() {
         header.addView(pill("✕", Color.WHITE, Color.argb(90, 220, 70, 70)) { stopSelf() })
         card.addView(header)
 
+        tvStatus = TextView(this)
+        tvStatus.textSize = 9.5f
+        tvStatus.setTextColor(gold)
+        tvStatus.maxLines = 2
+        tvStatus.setPadding(0, dp(3f), 0, 0)
+        tvStatus.visibility = View.GONE
+        card.addView(tvStatus)
+
         blockM = Block("MYTHIC", Color.rgb(255, 120, 200))
         blockS = Block("SECRET", cyan)
         card.addView(blockM.root)
@@ -302,7 +312,7 @@ class PityService : Service() {
         tvStat.setTextColor(cMuted)
         detail.addView(tvStat)
         val legend = TextView(this)
-        legend.text = "Angka besar = tarikan sejak terakhir dapat. ±N lagi = rata-rata sisa tarikan."
+        legend.text = "Angka besar = strike sejak terakhir dapat. \"rata-rata ±N lagi\" cuma perkiraan, bukan hitung mundur: peluang tiap strike selalu sama."
         legend.textSize = 9f
         legend.setTextColor(Color.rgb(120, 130, 160))
         legend.setPadding(0, dp(2f), 0, 0)
@@ -378,12 +388,12 @@ class PityService : Service() {
 
     // ---------- Perkiraan peluang ----------
 
-    // Peluang per tarikan: tebakan awal (1 in X dari pengaturan, bobot 100 tarikan)
-    // digabung dengan data nyata. Makin banyak tarikan tercatat, makin dipercaya data nyata.
+    // Peluang per strike. Tebakan awal (1 in X dari pengaturan) bobotnya setara 3 kejadian,
+    // jadi 1-2 kejadian beruntung di awal tidak langsung bikin angkanya meleset jauh.
     private fun rate(cnt: Int, key: String, def: Int): Double {
         val x = prefs.getInt(key, def).coerceIn(2, 1000000)
-        val w = 100.0
-        return ((cnt + w / x) / (cTotal + w)).coerceIn(0.00001, 0.9)
+        val a = 3.0
+        return ((cnt + a) / (cTotal + a * x)).coerceIn(0.00001, 0.9)
     }
 
     private fun chance(p: Double, n: Int): Double = 1.0 - Math.pow(1.0 - p, n.toDouble())
@@ -407,7 +417,7 @@ class PityService : Service() {
         b.tvNum.text = "$since"
         b.setBar(chance(p, since))
         val left = Math.round(1.0 / p).toInt()
-        var s = "±${fmtN(left)} tarikan lagi"
+        var s = "rata-rata ±${fmtN(left)} strike lagi"
         if (g > 0.0) s += " · ≈${fmtTime(left * g)}"
         b.tvEta.text = s
     }
@@ -448,6 +458,12 @@ class PityService : Service() {
         g.cornerRadius = dp(14f).toFloat()
         g.setColor(if (autoOn) Color.rgb(46, 160, 90) else Color.argb(70, 255, 255, 255))
         tvAuto.background = g
+        tvStatus.visibility = if (autoOn) View.VISIBLE else View.GONE
+        if (!autoOn) tvStatus.text = ""
+    }
+
+    private fun setStatus(t: String) {
+        if (autoOn) tvStatus.text = t
     }
 
     private fun toggleAuto() {
@@ -461,6 +477,13 @@ class PityService : Service() {
             }
             autoOn = true
             autoBlockUntil = 0L
+            if (!fastRunning) {
+                fastRunning = true
+                prevBc = -1f
+                lastFish = -1f
+                fishMiss = 0
+                handler.post(fastRun)
+            }
         } else {
             autoOn = false
         }
@@ -610,23 +633,79 @@ class PityService : Service() {
         )
     }
 
+    // Tombol hijau "Tarik"? (cek warna di atas tulisan tombol, tidak bergantung OCR)
+    private fun isTarikGreen(img: android.media.Image): Boolean {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        var r = 0
+        var g = 0
+        var b = 0
+        var n = 0
+        val xs = floatArrayOf(0.88f, 0.895f, 0.91f)
+        for (fx in xs) {
+            val x = (w * fx).toInt()
+            val y = (h * 0.745f).toInt()
+            val idx = y * rs + x * ps
+            r += buf.get(idx).toInt() and 0xFF
+            g += buf.get(idx + 1).toInt() and 0xFF
+            b += buf.get(idx + 2).toInt() and 0xFF
+            n++
+        }
+        r /= n
+        g /= n
+        b /= n
+        return g > 100 && g - r > 35 && g - b > 20
+    }
+
     // Satu langkah kontrol (~tiap 100 ms): tahan tombol sebagian waktu (PWM) supaya kotak ngikutin ikan
     private fun followStep() {
-        val svc = AutoTapService.instance ?: return
         val img = reader?.acquireLatestImage() ?: return
-        val res = try {
-            analyze(img)
+        var res: FloatArray? = null
+        var green = false
+        try {
+            green = isTarikGreen(img)
+            if (green && !btnTapMode && !btnHoriz) res = analyze(img)
         } finally {
             img.close()
         }
-        if (res == null) {
-            followDbg = "trek tidak ketemu"
+        if (!green) {
             prevBc = -1f
+            lastFish = -1f
+            fishMiss = 0
+            followDbg = "tombol: $btnRaw ($btnState)"
+            setStatus(followDbg)
             return
         }
-        val ht = (res[1] - res[0]).coerceAtLeast(1f)
-        val bc = (res[2] + res[3]) / 2f
-        var fish = res[4]
+        if (btnTapMode) {
+            followDbg = "Tarik Tambang: ketuk cepat"
+            setStatus(followDbg)
+            return
+        }
+        if (btnHoriz) {
+            followDbg = "mode horizontal: main manual"
+            setStatus(followDbg)
+            return
+        }
+        val svc = AutoTapService.instance
+        if (svc == null) {
+            followDbg = "layanan aksesibilitas mati"
+            setStatus(followDbg)
+            return
+        }
+        if (res == null) {
+            followDbg = "Tarik: bar tidak ketemu"
+            prevBc = -1f
+            setStatus(followDbg)
+            return
+        }
+        val r = res!!
+        val ht = (r[1] - r[0]).coerceAtLeast(1f)
+        val bc = (r[2] + r[3]) / 2f
+        var fish = r[4]
         if (fish < 0f) {
             fishMiss++
             if (lastFish >= 0f && fishMiss < 6) fish = lastFish
@@ -635,8 +714,9 @@ class PityService : Service() {
             lastFish = fish
         }
         if (fish < 0f) {
-            followDbg = "ikan tidak ketemu"
+            followDbg = "Tarik: ikan tidak ketemu"
             prevBc = bc
+            setStatus(followDbg)
             return
         }
         val e = (bc - fish) / ht                          // + : ikan di atas kotak, perlu naik
@@ -648,16 +728,19 @@ class PityService : Service() {
         var duty = (ff + kp * e - kd * vUp).coerceIn(0f, 1f)   // peluang "tahan" agar kotak naik
         if (followInvert) duty = 1f - duty                     // mode Gravitasi: tahan = turun
         val dur = (duty * 105f).toLong()
-        followDbg = "kotak ${bc.toInt()} ikan ${fish.toInt()} trek ${ht.toInt()} tahan ${(duty * 100).toInt()}%"
+        var ok = true
         if (dur >= 12L) {
             val (x, y) = tapPoint()
-            svc.tap(x, y, dur)
+            ok = svc.tap(x, y, dur)
         }
+        followDbg = "Tarik: kotak ${bc.toInt()} ikan ${fish.toInt()} tahan ${(duty * 100).toInt()}%" +
+            (if (ok) "" else " (sentuhan ditolak)")
+        setStatus(followDbg)
     }
 
     private val fastRun = object : Runnable {
         override fun run() {
-            if (destroyed || !autoOn || btnState != "tarik" || !followMode) {
+            if (destroyed || !autoOn) {
                 fastRunning = false
                 return
             }
@@ -665,30 +748,50 @@ class PityService : Service() {
                 followStep()
             } catch (e: Throwable) {
                 followDbg = "err " + e.javaClass.simpleName
+                setStatus(followDbg)
             }
             handler.postDelayed(this, 100)
         }
     }
 
+    // Cocokkan kata di teks OCR, boleh salah baca 1 huruf
+    private fun has(t: String, w: String, tol: Int = 1): Boolean {
+        if (t.contains(w)) return true
+        if (w.length < 5) return false
+        val n = w.length
+        var i = 0
+        while (i + n <= t.length) {
+            var bad = 0
+            for (j in 0 until n) {
+                if (t[i + j] != w[j]) {
+                    bad++
+                    if (bad > tol) break
+                }
+            }
+            if (bad <= tol) return true
+            i++
+        }
+        return false
+    }
+
     private fun parseBtn(raw: String) {
         val t = raw.lowercase().replace('\n', ' ')
+        btnText = t
         btnRaw = t.take(16)
         val st = when {
-            t.contains("strike") -> "strike"
-            t.contains("di mana") || t.contains("lanjut") -> "reveal"
-            t.contains("tarik") -> "tarik"
-            t.contains("angkat") -> "angkat"
-            t.contains("pegang") -> "pegang"
-            t.contains("lepas") -> "lepas"
-            t.contains("manc") -> "mancing"
+            has(t, "strike") -> "strike"
+            t.contains("di mana") || has(t, "lanjut") -> "reveal"
+            has(t, "tarik") -> "tarik"
+            has(t, "angkat") -> "angkat"
+            has(t, "pegang") -> "pegang"
+            has(t, "lepas") -> "lepas"
+            has(t, "mancing", 2) -> "mancing"
             else -> ""
         }
         btnState = st
-        btnTapMode = st == "tarik" && t.contains("cepat")
-        val up = t.contains("naik")
-        val down = t.contains("turun")
-        followMode = st == "tarik" && !btnTapMode && (up || down)
-        followInvert = down
+        btnTapMode = st == "tarik" && has(t, "cepat")
+        btnHoriz = has(t, "kanan") || has(t, "kiri")
+        followInvert = has(t, "turun")
         updateDebug()
         if (autoOn) autoStep(st)
     }
@@ -705,13 +808,6 @@ class PityService : Service() {
             spamRunning = true
             handler.post(spamRun)
         }
-        if (followMode && !fastRunning) {
-            fastRunning = true
-            prevBc = -1f
-            lastFish = -1f
-            fishMiss = 0
-            handler.post(fastRun)
-        }
         val now = SystemClock.elapsedRealtime()
         if (now < autoBlockUntil) return
         val (x, y) = tapPoint()
@@ -720,19 +816,23 @@ class PityService : Service() {
                 val hold = prefs.getFloat("ahold", 1000f).toLong().coerceIn(100L, 5000L)
                 svc.tap(x, y, hold)
                 autoBlockUntil = now + hold + 2500L
+                setStatus("Melempar kail…")
             }
             "strike" -> {
                 svc.tap(x, y, 60L)
                 autoBlockUntil = now + 700L
+                setStatus("Strike!")
             }
             "pegang" -> {
                 svc.tap(x, y, 60L)
                 autoBlockUntil = now + 1200L
+                setStatus("Pegang ikan")
             }
             "reveal" -> {
                 val (w, h) = realSize()
                 svc.tap(w * 0.5f, h * 0.5f, 60L)
                 autoBlockUntil = now + 1500L
+                setStatus("Lanjut dari layar hasil")
             }
         }
     }

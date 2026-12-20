@@ -121,7 +121,7 @@ class MainActivity : Activity() {
         titles.orientation = LinearLayout.VERTICAL
         titles.setPadding(dp(14f), 0, 0, 0)
         titles.addView(text("Pelacak Pancingan", 22f, Color.WHITE, true))
-        titles.addView(text("Hitung tarikan sampai Mythic/Secret", 12.5f, cMuted))
+        titles.addView(text("Hitung strike sampai Mythic/Secret", 12.5f, cMuted))
         head.addView(titles)
         root.addView(head)
         addGap(root, 18f)
@@ -141,10 +141,11 @@ class MainActivity : Activity() {
 
         // kartu: peluang
         val odds = card()
-        odds.addView(text("Peluang per tarikan", 13f, cGold, true))
+        odds.addView(text("Peluang per strike", 13f, cGold, true))
         val oddsTxt = text(
-            "Tebakan awal. Makin banyak tarikan tercatat, hitungan otomatis makin pakai data aslimu. " +
-                "Kalau tahu angka aslinya dari game, isi di sini.",
+            "Tebakan awal 1 in N. Isi dari Buku Koleksi: jumlahkan peluang semua ikan Mythic (atau Secret) di zonamu. " +
+                "Contoh: dua ikan Secret masing-masing 1 in 12.000 berarti 1 in 6.000. " +
+                "Makin banyak strike tercatat, hitungan makin pakai data aslimu.",
             12.5f, cMuted
         )
         oddsTxt.setPadding(0, dp(4f), 0, dp(10f))
@@ -265,7 +266,7 @@ class MainActivity : Activity() {
     private fun confirmReset() {
         AlertDialog.Builder(this)
             .setTitle("Reset hitungan?")
-            .setMessage("Hitungan tarikan, total, dan jumlah Mythic/Secret akan dikosongkan.")
+            .setMessage("Hitungan strike, total, dan jumlah Mythic/Secret akan dikosongkan.")
             .setNegativeButton("Batal", null)
             .setPositiveButton("Reset") { _, _ ->
                 stopService(Intent(this, PityService::class.java))
