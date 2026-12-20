@@ -5,7 +5,7 @@ if grep -q 'AutoTapService' "$M"; then
   echo "Layanan auto sudah terdaftar, aman."
   exit 0
 fi
-cat > /tmp/auto_svc.xml <<'XML'
+cat > /data/data/com.termux/files/usr/tmp/auto_svc.xml <<'XML'
         <service
             android:name=".AutoTapService"
             android:exported="true"
@@ -21,8 +21,8 @@ cat > /tmp/auto_svc.xml <<'XML'
 XML
 N=$(grep -n '</application>' "$M" | tail -1 | cut -d: -f1)
 if [ -z "$N" ]; then echo "Gagal: </application> tidak ketemu di $M"; exit 1; fi
-head -n $((N-1)) "$M" > /tmp/m.new
-cat /tmp/auto_svc.xml >> /tmp/m.new
-tail -n +$N "$M" >> /tmp/m.new
-mv /tmp/m.new "$M"
+head -n $((N-1)) "$M" > /data/data/com.termux/files/usr/tmp/m.new
+cat /data/data/com.termux/files/usr/tmp/auto_svc.xml >> /data/data/com.termux/files/usr/tmp/m.new
+tail -n +$N "$M" >> /data/data/com.termux/files/usr/tmp/m.new
+mv /data/data/com.termux/files/usr/tmp/m.new "$M"
 echo "Layanan auto didaftarkan."
