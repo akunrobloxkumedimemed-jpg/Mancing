@@ -678,25 +678,124 @@ class PityService : Service() {
         return g > 100 && g - r > 35 && g - b > 20
     }
 
+    // Lingkaran salmon = tombol "Strike!" atau ikan yang nyangkut ("Tap ikannya"). Hasil: [x, y] piksel pusatnya.
+    private fun findSalmon(img: android.media.Image): FloatArray? {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        val s = maxOf(3, w / 500)
+        val cols = w / s
+        val rows = h / s
+        val mask = BooleanArray(rows * cols)
+        var any = 0
+        for (r in 0 until rows) {
+            val base = r * s * rs
+            for (c in 0 until cols) {
+                val idx = base + c * s * ps
+                val pr = buf.get(idx).toInt() and 0xFF
+                if (pr < 215) continue
+                val pg = buf.get(idx + 1).toInt() and 0xFF
+                val pb = buf.get(idx + 2).toInt() and 0xFF
+                if (pg in 95..175 && pb in 70..150 && pr - pg > 70) {
+                    mask[r * cols + c] = true
+                    any++
+                }
+            }
+        }
+        if (any < 40) return null
+        val seen = BooleanArray(rows * cols)
+        val queue = IntArray(rows * cols)
+        var bestArea = 0
+        var bx = 0f
+        var by = 0f
+        for (start in 0 until rows * cols) {
+            if (!mask[start] || seen[start]) continue
+            var qh = 0
+            var qt = 0
+            queue[qt++] = start
+            seen[start] = true
+            var minR = rows
+            var maxR = -1
+            var minC = cols
+            var maxC = -1
+            var area = 0
+            while (qh < qt) {
+                val p = queue[qh++]
+                val r = p / cols
+                val c = p % cols
+                area++
+                if (r < minR) minR = r
+                if (r > maxR) maxR = r
+                if (c < minC) minC = c
+                if (c > maxC) maxC = c
+                if (r > 0 && mask[p - cols] && !seen[p - cols]) { seen[p - cols] = true; queue[qt++] = p - cols }
+                if (r < rows - 1 && mask[p + cols] && !seen[p + cols]) { seen[p + cols] = true; queue[qt++] = p + cols }
+                if (c > 0 && mask[p - 1] && !seen[p - 1]) { seen[p - 1] = true; queue[qt++] = p - 1 }
+                if (c < cols - 1 && mask[p + 1] && !seen[p + 1]) { seen[p + 1] = true; queue[qt++] = p + 1 }
+            }
+            val bw = (maxC - minC + 1) * s
+            val bh = (maxR - minR + 1) * s
+            val ratio = bw.toFloat() / bh
+            val fill = area.toFloat() / ((maxR - minR + 1) * (maxC - minC + 1))
+            if (bw >= 0.045f * w && bw <= 0.13f * w && ratio in 0.8f..1.25f && fill in 0.45f..0.92f && area > bestArea) {
+                bestArea = area
+                bx = (minC + maxC + 1) / 2f * s
+                by = (minR + maxR + 1) / 2f * s
+            }
+        }
+        return if (bestArea == 0) null else floatArrayOf(bx, by)
+    }
+
+    private var salmonX = -1f
+    private var salmonY = -1f
+    private var salmonAt = 0L
+
+    // Ketuk lingkaran salmon begitu terlihat stabil 2 frame (~0.2 detik)
+    private fun salmonStep(sal: FloatArray?, svc: AutoTapService) {
+        val now = SystemClock.elapsedRealtime()
+        if (sal == null) {
+            salmonX = -1f
+            return
+        }
+        val same = salmonX >= 0f && Math.abs(sal[0] - salmonX) < 30f && Math.abs(sal[1] - salmonY) < 30f &&
+            now - salmonAt < 600L
+        salmonX = sal[0]
+        salmonY = sal[1]
+        salmonAt = now
+        if (!same || now < autoBlockUntil) return
+        svc.tap(sal[0], sal[1], 60L)
+        autoBlockUntil = now + 500L
+        followDbg = "Strike! ketuk lingkaran"
+        setStatus(followDbg)
+    }
+
     // Satu langkah kontrol (~tiap 100 ms): tahan tombol sebagian waktu (PWM) supaya kotak ngikutin ikan
     private fun followStep() {
         val img = reader?.acquireLatestImage() ?: return
         var res: FloatArray? = null
+        var sal: FloatArray? = null
         var green = false
         try {
             green = isTarikGreen(img)
             if (green && !btnTapMode && !btnHoriz) res = analyze(img)
+            else if (!green) sal = findSalmon(img)
         } finally {
             img.close()
         }
         if (!green) {
+            AutoTapService.instance?.let { salmonStep(sal, it) }
             prevBc = -1f
             lastFish = -1f
             fishMiss = 0
             lastDuty = -1f
             lostFrames = 0
-            followDbg = "tombol: $btnRaw ($btnState)"
-            setStatus(followDbg)
+            if (SystemClock.elapsedRealtime() >= autoBlockUntil) {
+                followDbg = "tombol: $btnRaw ($btnState)"
+                setStatus(followDbg)
+            }
             return
         }
         if (btnTapMode) {
@@ -809,10 +908,10 @@ class PityService : Service() {
     private fun parseBtn(raw: String) {
         val t = raw.lowercase().replace('\n', ' ')
         btnText = t
-        btnRaw = t.take(16)
+        btnRaw = t.take(30)
         val st = when {
             has(t, "strike") -> "strike"
-            t.contains("di mana") || has(t, "lanjut") -> "reveal"
+            t.contains("di mana") || has(t, "lanjut") || has(t, "menutup") || t.contains("untuk menu") -> "reveal"
             has(t, "tarik") -> "tarik"
             has(t, "angkat") -> "angkat"
             has(t, "pegang") -> "pegang"
@@ -1063,7 +1162,7 @@ class PityService : Service() {
             // badge rarity di popup hasil tangkapan: "Rare · 1 in 30"
             popupBmp = region(full, iw, ih, 40f, 13f, 60f, 25f, 2)
             // pojok kanan bawah: label tombol aksi (Mancing/Lepas!/Angkat/Strike!/Tarik/Pegang) + "Tap di mana saja"
-            btnBmp = region(full, iw, ih, 55f, 66f, 100f, 100f, 1)
+            btnBmp = region(full, iw, ih, 35f, 60f, 100f, 100f, 1)
             full.recycle()
         } finally {
             img.close()
