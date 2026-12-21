@@ -35,6 +35,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlin.random.Random
@@ -82,6 +83,26 @@ class PityService : Service() {
     private var inPopup = false
     private var popupMiss = 0
 
+    // auto jual ikan
+    private var sellState = 0          // 0 diam, 1 jalan ke lapak, 2 buka toko, 3 di toko, 5 tutup toko, 6 jalan balik
+    private var sellT0 = 0L
+    private var walkMs = 0L
+    private var walkNext = 0L
+    private var backT0 = 0L
+    private var sellNext = 0L
+    private var sellCool = 0L
+    private var sellOcrBusy = false
+    private var sellShopTaps = 0
+    private var sellUnknown = 0
+    private var capScale = 1f
+    private var tickN = 0
+    private var fastN = 0
+    private var fullBmp: Bitmap? = null
+    private val dirV = arrayOf(
+        floatArrayOf(-1f, 0f), floatArrayOf(1f, 0f), floatArrayOf(0f, -1f), floatArrayOf(0f, 1f),
+        floatArrayOf(0.7f, -0.7f), floatArrayOf(0.7f, 0.7f), floatArrayOf(-0.7f, -0.7f), floatArrayOf(-0.7f, 0.7f)
+    )
+
     // estimasi waktu
     private val gaps = ArrayList<Double>()
     private var lastCatchAt = 0L
@@ -127,7 +148,7 @@ class PityService : Service() {
         tS = prefs.getInt("tS", 0)
         cTotal = prefs.getInt("cTotal", 0)
         max = prefs.getInt("max", 25)
-        collapsed = prefs.getBoolean("collapsed", false)
+        collapsed = prefs.getBoolean("collapsed", true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -190,13 +211,13 @@ class PityService : Service() {
         val t = TextView(this)
         t.text = label
         t.setTextColor(textColor)
-        t.textSize = 10.5f
+        t.textSize = 9.5f
         t.typeface = Typeface.DEFAULT_BOLD
         t.gravity = Gravity.CENTER
-        t.setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+        t.setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
         val g = GradientDrawable()
         g.setColor(fill)
-        g.cornerRadius = dp(14f).toFloat()
+        g.cornerRadius = dp(12f).toFloat()
         t.background = g
         t.setOnClickListener { onClick() }
         return t
@@ -213,19 +234,19 @@ class PityService : Service() {
 
         init {
             root.orientation = LinearLayout.VERTICAL
-            root.setPadding(0, dp(6f), 0, 0)
+            root.setPadding(0, dp(3f), 0, 0)
 
             val row = LinearLayout(this@PityService)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
             val tvName = TextView(this@PityService)
             tvName.text = name
-            tvName.textSize = 10.5f
+            tvName.textSize = 9f
             tvName.setTextColor(accent)
             tvName.typeface = Typeface.DEFAULT_BOLD
             tvName.letterSpacing = 0.1f
             row.addView(tvName, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            tvNum.textSize = 24f
+            tvNum.textSize = 17f
             tvNum.typeface = Typeface.DEFAULT_BOLD
             tvNum.setTextColor(Color.WHITE)
             row.addView(tvNum)
@@ -241,10 +262,10 @@ class PityService : Service() {
             val fg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(160, Color.red(accent), Color.green(accent), Color.blue(accent)), accent))
             fg.cornerRadius = dp(3f).toFloat()
             fill.background = fg
-            track.addView(fill, LinearLayout.LayoutParams(0, dp(5f), 0.01f))
-            track.addView(rest, LinearLayout.LayoutParams(0, dp(5f), 0.99f))
-            more.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5f)))
-            tvEta.textSize = 10f
+            track.addView(fill, LinearLayout.LayoutParams(0, dp(4f), 0.01f))
+            track.addView(rest, LinearLayout.LayoutParams(0, dp(4f), 0.99f))
+            more.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4f)))
+            tvEta.textSize = 8.5f
             tvEta.setTextColor(cMuted)
             tvEta.setPadding(0, dp(2f), 0, 0)
             more.addView(tvEta)
@@ -265,12 +286,12 @@ class PityService : Service() {
 
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(10f), dp(7f), dp(10f), dp(9f))
+        card.setPadding(dp(8f), dp(5f), dp(8f), dp(7f))
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.argb(235, 27, 35, 66), Color.argb(235, 13, 18, 36))
         )
-        bg.cornerRadius = dp(16f).toFloat()
+        bg.cornerRadius = dp(12f).toFloat()
         bg.setStroke(dp(1f), Color.argb(110, 255, 200, 87))
         card.background = bg
 
@@ -279,8 +300,8 @@ class PityService : Service() {
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
         val title = TextView(this)
-        title.text = "🎣 PELACAK"
-        title.textSize = 10f
+        title.text = "🎣"
+        title.textSize = 12f
         title.setTextColor(cyan)
         title.typeface = Typeface.DEFAULT_BOLD
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -294,7 +315,7 @@ class PityService : Service() {
         card.addView(header)
 
         tvStatus = TextView(this)
-        tvStatus.textSize = 9.5f
+        tvStatus.textSize = 8.5f
         tvStatus.setTextColor(gold)
         tvStatus.maxLines = 2
         tvStatus.setPadding(0, dp(3f), 0, 0)
@@ -310,17 +331,17 @@ class PityService : Service() {
         detail.orientation = LinearLayout.VERTICAL
         detail.setPadding(0, dp(6f), 0, 0)
         tvStat = TextView(this)
-        tvStat.textSize = 10f
+        tvStat.textSize = 9f
         tvStat.setTextColor(cMuted)
         detail.addView(tvStat)
         val legend = TextView(this)
         legend.text = "Angka besar = strike sejak terakhir dapat. \"rata-rata ±N lagi\" cuma perkiraan, bukan hitung mundur: peluang tiap strike selalu sama."
-        legend.textSize = 9f
+        legend.textSize = 8f
         legend.setTextColor(Color.rgb(120, 130, 160))
         legend.setPadding(0, dp(2f), 0, 0)
         detail.addView(legend)
         tvDebug = TextView(this)
-        tvDebug.textSize = 8.5f
+        tvDebug.textSize = 7.5f
         tvDebug.setTextColor(Color.rgb(100, 110, 140))
         tvDebug.setPadding(0, dp(2f), 0, 0)
         detail.addView(tvDebug)
@@ -336,12 +357,17 @@ class PityService : Service() {
         row.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
         row.addView(pill("S0", cyan, Color.argb(50, 92, 225, 230)) { resetS() })
         detail.addView(row)
+        val row2 = LinearLayout(this)
+        row2.orientation = LinearLayout.HORIZONTAL
+        row2.setPadding(0, dp(4f), 0, 0)
+        row2.addView(pill("JUAL IKAN", gold, Color.argb(60, 255, 200, 87)) { startSell(true) })
+        detail.addView(row2)
         card.addView(detail)
         applyCollapse()
 
         // lebar dikunci supaya overlay tetap kecil
         val lp = WindowManager.LayoutParams(
-            dp(190f),
+            dp(128f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -465,7 +491,10 @@ class PityService : Service() {
     }
 
     private fun setStatus(t: String) {
-        if (autoOn) tvStatus.text = t
+        if (autoOn || sellState != 0) {
+            tvStatus.visibility = View.VISIBLE
+            tvStatus.text = t
+        }
     }
 
     private fun toggleAuto() {
@@ -766,7 +795,7 @@ class PityService : Service() {
         salmonY = sal[1]
         salmonAt = now
         if (!same || now < autoBlockUntil) return
-        svc.tap(sal[0], sal[1], 60L)
+        svc.tap(sal[0] * capScale, sal[1] * capScale, 60L)
         autoBlockUntil = now + 500L
         followDbg = "Strike! ketuk lingkaran"
         setStatus(followDbg)
@@ -774,6 +803,12 @@ class PityService : Service() {
 
     // Satu langkah kontrol (~tiap 100 ms): tahan tombol sebagian waktu (PWM) supaya kotak ngikutin ikan
     private fun followStep() {
+        if (sellState != 0) {
+            sellStep()
+            return
+        }
+        if (!autoOn) return
+        fastN++
         val img = reader?.acquireLatestImage() ?: return
         var res: FloatArray? = null
         var sal: FloatArray? = null
@@ -781,7 +816,7 @@ class PityService : Service() {
         try {
             green = isTarikGreen(img)
             if (green && !btnTapMode && !btnHoriz) res = analyze(img)
-            else if (!green) sal = findSalmon(img)
+            else if (!green && fastN % 2 == 0) sal = findSalmon(img)
         } finally {
             img.close()
         }
@@ -871,7 +906,7 @@ class PityService : Service() {
 
     private val fastRun = object : Runnable {
         override fun run() {
-            if (destroyed || !autoOn) {
+            if (destroyed || (!autoOn && sellState == 0)) {
                 fastRunning = false
                 return
             }
@@ -924,10 +959,15 @@ class PityService : Service() {
         btnHoriz = has(t, "kanan") || has(t, "kiri")
         followInvert = has(t, "turun")
         updateDebug()
+        val bagFull = has(t, "tas penuh") || has(t, "lapak alex") || has(t, "jual ikan di")
+        if (autoOn && bagFull && sellState == 0 && prefs.getBoolean("sellOn", false) &&
+            SystemClock.elapsedRealtime() >= sellCool
+        ) startSell(false)
         if (autoOn) autoStep(st)
     }
 
     private fun autoStep(st: String) {
+        if (sellState != 0) return
         val svc = AutoTapService.instance
         if (svc == null) {
             autoOn = false
@@ -965,6 +1005,294 @@ class PityService : Service() {
                 autoBlockUntil = now + 1500L
                 setStatus("Lanjut dari layar hasil")
             }
+        }
+    }
+
+    // ---------- Auto jual ikan ----------
+
+    private fun startSell(manual: Boolean) {
+        if (AutoTapService.instance == null) {
+            Toast.makeText(this, "Aktifkan layanan Aksesibilitas dulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (sellState != 0) return
+        sellState = 1
+        sellT0 = SystemClock.elapsedRealtime()
+        walkNext = 0L
+        sellShopTaps = 0
+        sellUnknown = 0
+        if (!fastRunning) {
+            fastRunning = true
+            prevBc = -1f
+            handler.post(fastRun)
+        }
+        setStatus(if (manual) "Jual ikan: jalan ke lapak" else "Tas penuh: jalan ke lapak")
+    }
+
+    private fun walk(svc: AutoTapService, reverse: Boolean, dur: Long) {
+        val (w, h) = realSize()
+        val d = dirV[prefs.getInt("sellDir", 1).coerceIn(0, 7)]
+        val sgn = if (reverse) -1f else 1f
+        val amp = w * 0.04f
+        svc.tap(w * 0.157f + sgn * d[0] * amp, h * 0.75f + sgn * d[1] * amp, dur)
+    }
+
+    // Tombol aksi berwarna emas = "Belanja" (dekat lapak)
+    private fun isBelanja(img: android.media.Image): Boolean {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        val cx = w * 0.911f
+        val cy = h * 0.84f
+        val rad = w * 0.045f
+        val offs = arrayOf(
+            floatArrayOf(-0.5f, -0.55f), floatArrayOf(0.5f, -0.55f),
+            floatArrayOf(-0.62f, 0f), floatArrayOf(0.62f, 0f)
+        )
+        var hits = 0
+        for (o in offs) {
+            val x = (cx + o[0] * rad).toInt().coerceIn(0, w - 1)
+            val y = (cy + o[1] * rad).toInt().coerceIn(0, h - 1)
+            val idx = y * rs + x * ps
+            val pr = buf.get(idx).toInt() and 0xFF
+            val pg = buf.get(idx + 1).toInt() and 0xFF
+            val pb = buf.get(idx + 2).toInt() and 0xFF
+            if (pr >= 235 && pg in 185..232 && pb in 70..160) hits++
+        }
+        return hits >= 3
+    }
+
+    // Tombol tutup merah di pojok kanan atas jendela toko. Hasil: [x, y] piksel layar asli, atau null.
+    private fun findRedX(img: android.media.Image): FloatArray? {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        val s = 3
+        var sx = 0L
+        var sy = 0L
+        var n = 0
+        var y = 0
+        while (y < (h * 0.16f).toInt()) {
+            var x = (w * 0.85f).toInt()
+            while (x < w) {
+                val idx = y * rs + x * ps
+                val pr = buf.get(idx).toInt() and 0xFF
+                val pg = buf.get(idx + 1).toInt() and 0xFF
+                val pb = buf.get(idx + 2).toInt() and 0xFF
+                if (pr > 190 && pg < 95 && pb < 95 && pr - pg > 100) {
+                    sx += x
+                    sy += y
+                    n++
+                }
+                x += s
+            }
+            y += s
+        }
+        if (n < 15) return null
+        return floatArrayOf(sx.toFloat() / n * capScale, sy.toFloat() / n * capScale)
+    }
+
+    private fun grabFrame(): Bitmap? {
+        val img = reader?.acquireLatestImage() ?: return null
+        try {
+            val p = img.planes[0]
+            val rowPixels = p.rowStride / p.pixelStride
+            val bmp = Bitmap.createBitmap(rowPixels, img.height, Bitmap.Config.ARGB_8888)
+            bmp.copyPixelsFromBuffer(p.buffer)
+            if (rowPixels == img.width) return bmp
+            val c = Bitmap.createBitmap(bmp, 0, 0, img.width, img.height)
+            bmp.recycle()
+            return c
+        } finally {
+            img.close()
+        }
+    }
+
+    private fun abortSell(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        sellCool = now + 120000L
+        setStatus("Jual batal: $reason")
+        when (sellState) {
+            1 -> {
+                walkMs = now - sellT0
+                sellState = 6
+                backT0 = 0L
+                sellNext = now + 200L
+            }
+            3 -> {
+                sellState = 5
+                sellNext = now + 200L
+            }
+            else -> sellState = 0
+        }
+    }
+
+    private fun finishSell() {
+        sellState = 0
+        sellCool = SystemClock.elapsedRealtime() + 45000L
+        if (autoOn) setStatus("Jual selesai, lanjut mancing") else tvStatus.visibility = View.GONE
+    }
+
+    private fun sellStep() {
+        val svc = AutoTapService.instance
+        if (svc == null) {
+            sellState = 0
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        when (sellState) {
+            1 -> {
+                if (now - sellT0 > 20000L) {
+                    abortSell("lapak tidak ketemu")
+                    return
+                }
+                if (now < walkNext) return
+                var shop = false
+                val img = reader?.acquireLatestImage()
+                if (img != null) {
+                    try {
+                        shop = isBelanja(img)
+                    } finally {
+                        img.close()
+                    }
+                }
+                if (shop) {
+                    walkMs = now - sellT0
+                    sellState = 2
+                    sellNext = now + 500L
+                    setStatus("Jual ikan: sampai lapak")
+                    return
+                }
+                walk(svc, false, 350L)
+                walkNext = now + 300L
+                setStatus("Jual ikan: jalan ${(now - sellT0) / 1000}d")
+            }
+            2 -> {
+                if (now < sellNext) return
+                val (x, y) = tapPoint()
+                svc.tap(x, y, 80L)
+                sellState = 3
+                sellNext = now + 1800L
+                setStatus("Jual ikan: buka toko")
+            }
+            3 -> {
+                if (now < sellNext || sellOcrBusy) return
+                if (now - sellT0 > 80000L) {
+                    abortSell("toko macet")
+                    return
+                }
+                requestSellOcr()
+            }
+            5 -> {
+                if (now < sellNext) return
+                var pos: FloatArray? = null
+                val img = reader?.acquireLatestImage()
+                if (img != null) {
+                    try {
+                        pos = findRedX(img)
+                    } finally {
+                        img.close()
+                    }
+                }
+                val (w, h) = realSize()
+                val p = pos
+                val x = if (p != null) p[0] else w * 0.965f
+                val y = if (p != null) p[1] else h * 0.07f
+                svc.tap(x, y, 80L)
+                sellState = 6
+                backT0 = 0L
+                sellNext = now + 1200L
+                setStatus("Jual ikan: tutup toko")
+            }
+            6 -> {
+                if (now < sellNext) return
+                if (backT0 == 0L) backT0 = now
+                if (now - backT0 >= walkMs || now - backT0 > 20000L) {
+                    finishSell()
+                    return
+                }
+                if (now < walkNext) return
+                walk(svc, true, 350L)
+                walkNext = now + 300L
+                setStatus("Jual ikan: balik ${(now - backT0) / 1000}d")
+            }
+        }
+    }
+
+    private fun requestSellOcr() {
+        val bmp = grabFrame() ?: return
+        sellOcrBusy = true
+        recognizer.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener { onSellText(it) }
+            .addOnCompleteListener {
+                sellOcrBusy = false
+                sellNext = SystemClock.elapsedRealtime() + 700L
+                bmp.recycle()
+            }
+    }
+
+    private fun onSellText(text: Text) {
+        if (sellState != 3) return
+        val svc = AutoTapService.instance ?: return
+        val now = SystemClock.elapsedRealtime()
+        val lines = ArrayList<Triple<String, Float, Float>>()
+        for (b in text.textBlocks) {
+            for (l in b.lines) {
+                val r = l.boundingBox ?: continue
+                lines.add(Triple(l.text.lowercase(), r.exactCenterX() * capScale, r.exactCenterY() * capScale))
+            }
+        }
+        val all = lines.joinToString(" ") { it.first }
+        val (w, _) = realSize()
+
+        // dialog "Jual ikan berharga juga?"
+        if (has(all, "berharga juga", 2)) {
+            val want = if (prefs.getBoolean("sellKeep", true)) "simpan yang" else "jual semua"
+            val pick = lines.filter { has(it.first, want, 1) }.minByOrNull { Math.abs(it.second - w / 2f) }
+            if (pick != null) {
+                svc.tap(pick.second, pick.third, 80L)
+                sellNext = now + 1800L
+                setStatus("Jual ikan: konfirmasi")
+            } else {
+                sellUnknown++
+            }
+            return
+        }
+        // jendela toko
+        if (has(all, "jual ikan", 1) || has(all, "limit harian", 2)) {
+            val pick = lines.filter { has(it.first, "jual semua", 1) && it.second > w * 0.6f }.maxByOrNull { it.third }
+            if (pick == null) {
+                sellUnknown++
+                if (sellUnknown >= 6) {
+                    sellState = 5
+                    sellNext = now + 300L
+                }
+                return
+            }
+            val numStr = Regex("[0-9][0-9.,]*").findAll(pick.first).lastOrNull()?.value
+            val num = numStr?.replace(".", "")?.replace(",", "")?.toIntOrNull()
+            if ((num != null && num == 0 && sellShopTaps >= 1) || sellShopTaps >= 3) {
+                sellState = 5
+                sellNext = now + 400L
+                setStatus("Jual ikan: selesai jual")
+                return
+            }
+            svc.tap(pick.second, pick.third, 80L)
+            sellShopTaps++
+            sellNext = now + 1800L
+            setStatus("Jual ikan: Jual semua")
+            return
+        }
+        sellUnknown++
+        if (sellUnknown >= 6) {
+            sellState = 5
+            sellNext = now + 300L
         }
     }
 
@@ -1080,7 +1408,7 @@ class PityService : Service() {
             } catch (e: Throwable) {
                 tvDebug.text = "err: " + e.javaClass.simpleName
             }
-            handler.postDelayed(this, if (autoOn) 350L else 700L)
+            handler.postDelayed(this, if (autoOn) 500L else 900L)
         }
     }
 
@@ -1094,21 +1422,27 @@ class PityService : Service() {
 
     private fun rebuild(w: Int, h: Int) {
         reader?.close()
-        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        fullBmp?.recycle()
+        fullBmp = null
+        // tangkap di 75% ukuran layar: jauh lebih ringan, semua deteksi memakai persen/rasio
+        val cw = ((w * 0.75f).toInt() / 2) * 2
+        val ch = ((h * 0.75f).toInt() / 2) * 2
+        val r = ImageReader.newInstance(cw, ch, PixelFormat.RGBA_8888, 2)
         val dpi = resources.displayMetrics.densityDpi
         val existing = vd
         if (existing == null) {
             vd = projection!!.createVirtualDisplay(
-                "pity", w, h, dpi,
+                "pity", cw, ch, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, null
             )
         } else {
-            existing.resize(w, h, dpi)
+            existing.resize(cw, ch, dpi)
             existing.surface = r.surface
         }
         reader = r
         capW = w
         capH = h
+        capScale = w.toFloat() / cw
     }
 
     private fun region(full: Bitmap, iw: Int, ih: Int, l: Float, t: Float, r: Float, b: Float, scale: Int): Bitmap {
@@ -1140,38 +1474,61 @@ class PityService : Service() {
 
     private fun capture() {
         if (pending > 0) return
+        if (sellState != 0) return
         val (w, h) = realSize()
         if (w != capW || h != capH) rebuild(w, h)
         val img = reader?.acquireLatestImage() ?: return
+        tickN++
 
         var pityBmp: Bitmap? = null
         var popupBmp: Bitmap? = null
         var btnBmp: Bitmap? = null
         try {
-            val p = img.planes[0]
-            val rowPixels = p.rowStride / p.pixelStride
-            val full = Bitmap.createBitmap(rowPixels, img.height, Bitmap.Config.ARGB_8888)
-            full.copyPixelsFromBuffer(p.buffer)
-            val iw = img.width
-            val ih = img.height
-            pityBmp = region(
-                full, iw, ih,
-                prefs.getFloat("pl", 90f), prefs.getFloat("pt", 84f),
-                prefs.getFloat("pr", 95.5f), prefs.getFloat("pb", 92.5f), 3
-            )
-            // badge rarity di popup hasil tangkapan: "Rare · 1 in 30"
-            popupBmp = region(full, iw, ih, 40f, 13f, 60f, 25f, 2)
-            // pojok kanan bawah: label tombol aksi (Mancing/Lepas!/Angkat/Strike!/Tarik/Pegang) + "Tap di mana saja"
-            btnBmp = region(full, iw, ih, 35f, 60f, 100f, 100f, 1)
-            full.recycle()
+            val green = isTarikGreen(img)
+            // OCR dijarangkan: lebih ringan untuk HP
+            val doPity = !green && tickN % 4 == 0
+            val doPopup = !green && tickN % 3 == 0
+            val doBtn = if (green) tickN % 4 == 0 else (autoOn || tickN % 2 == 0)
+            if (doPity || doPopup || doBtn) {
+                val p = img.planes[0]
+                val rowPixels = p.rowStride / p.pixelStride
+                val cached = fullBmp
+                val full: Bitmap
+                if (cached != null && cached.width == rowPixels && cached.height == img.height) {
+                    full = cached
+                } else {
+                    cached?.recycle()
+                    full = Bitmap.createBitmap(rowPixels, img.height, Bitmap.Config.ARGB_8888)
+                    fullBmp = full
+                }
+                full.copyPixelsFromBuffer(p.buffer)
+                val iw = img.width
+                val ih = img.height
+                if (doPity) {
+                    pityBmp = region(
+                        full, iw, ih,
+                        prefs.getFloat("pl", 90f), prefs.getFloat("pt", 84f),
+                        prefs.getFloat("pr", 95.5f), prefs.getFloat("pb", 92.5f), 4
+                    )
+                }
+                // badge rarity di popup hasil tangkapan: "Rare · 1 in 30"
+                if (doPopup) popupBmp = region(full, iw, ih, 40f, 13f, 60f, 25f, 3)
+                // pojok kanan bawah: label tombol aksi + teks "Tap untuk menutup" / "Tas penuh"
+                if (doBtn) btnBmp = region(full, iw, ih, 38f, 60f, 100f, 100f, 1)
+            }
         } finally {
             img.close()
         }
 
-        pending = 3
-        runOcr(pityBmp!!, 0)
-        runOcr(popupBmp!!, 1)
-        runOcr(btnBmp!!, 2)
+        var n = 0
+        if (pityBmp != null) n++
+        if (popupBmp != null) n++
+        if (btnBmp != null) n++
+        if (n == 0) return
+        pending = n
+        if (pityBmp != null) runOcr(pityBmp, 0)
+        if (popupBmp != null) runOcr(popupBmp, 1)
+        if (btnBmp != null) runOcr(btnBmp, 2)
     }
 
     override fun onDestroy() {
@@ -1182,6 +1539,7 @@ class PityService : Service() {
         try { vd?.release() } catch (e: Throwable) { }
         try { reader?.close() } catch (e: Throwable) { }
         try { recognizer.close() } catch (e: Throwable) { }
+        try { fullBmp?.recycle() } catch (e: Throwable) { }
         try { projection?.stop() } catch (e: Throwable) { }
         super.onDestroy()
     }

@@ -210,6 +210,45 @@ class MainActivity : Activity() {
         root.addView(auto)
         addGap(root, 12f)
 
+        // kartu: auto jual
+        val sell = card()
+        sell.addView(text("Auto Jual Ikan", 13f, cGold, true))
+        val sellTxt = text(
+            "Saat muncul 'Tas penuh', jalan ke lapak penjual, jual ikan, lalu balik ke tempat mancing. " +
+                "Pilih arah dari tempat mancing ke lapak (dari video kamu: kanan). Jalannya berhenti otomatis " +
+                "begitu tombol berubah jadi Belanja, dan baliknya dihitung dari lama jalan tadi. " +
+                "Bisa dites dulu lewat tombol JUAL IKAN di overlay (buka lipatan +).",
+            12f, cMuted
+        )
+        sellTxt.setPadding(0, dp(4f), 0, dp(10f))
+        sell.addView(sellTxt)
+        val dirNames = arrayOf("Kiri", "Kanan", "Atas", "Bawah", "Kanan-atas", "Kanan-bawah", "Kiri-atas", "Kiri-bawah")
+        val onTxt = { if (prefs.getBoolean("sellOn", false)) "NYALA" else "MATI" }
+        val tOn = bigButton("Auto jual saat tas penuh: " + onTxt(), Color.WHITE, Color.argb(60, 255, 255, 255), cMuted) { }
+        tOn.setOnClickListener {
+            prefs.edit().putBoolean("sellOn", !prefs.getBoolean("sellOn", false)).apply()
+            tOn.text = "Auto jual saat tas penuh: " + onTxt()
+        }
+        sell.addView(tOn)
+        addGap(sell, 8f)
+        val tDir = bigButton("Arah ke lapak: " + dirNames[prefs.getInt("sellDir", 1).coerceIn(0, 7)], Color.WHITE, Color.argb(60, 255, 255, 255), cMuted) { }
+        tDir.setOnClickListener {
+            val n = (prefs.getInt("sellDir", 1) + 1) % 8
+            prefs.edit().putInt("sellDir", n).apply()
+            tDir.text = "Arah ke lapak: " + dirNames[n]
+        }
+        sell.addView(tDir)
+        addGap(sell, 8f)
+        val keepTxt = { if (prefs.getBoolean("sellKeep", true)) "Simpan yang berharga" else "Jual semua" }
+        val tKeep = bigButton("Saat dialog: " + keepTxt(), Color.WHITE, Color.argb(60, 255, 255, 255), cMuted) { }
+        tKeep.setOnClickListener {
+            prefs.edit().putBoolean("sellKeep", !prefs.getBoolean("sellKeep", true)).apply()
+            tKeep.text = "Saat dialog: " + keepTxt()
+        }
+        sell.addView(tKeep)
+        root.addView(sell)
+        addGap(root, 12f)
+
         // kartu: area baca counter
         val area = card()
         area.addView(text("Area baca counter pity", 13f, cCyan, true))
