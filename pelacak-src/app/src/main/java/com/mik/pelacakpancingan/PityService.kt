@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -103,6 +104,19 @@ class PityService : Service() {
         floatArrayOf(0.7f, -0.7f), floatArrayOf(0.7f, 0.7f), floatArrayOf(-0.7f, -0.7f), floatArrayOf(-0.7f, 0.7f)
     )
 
+    // anti-macet, batas, statistik
+    private var lastProgress = 0L
+    private var stuckLevel = 0
+    private var lastStateSeen = ""
+    private var autoStartAt = 0L
+    private var lastLimitCheck = 0L
+    private var lastStuckAlert = 0L
+    private var sellGain = 0
+    private var dimmed = false
+    private var oldBright = -1
+    private var oldBrightMode = -1
+    private val catchTimes = ArrayList<Long>()
+
     // estimasi waktu
     private val gaps = ArrayList<Double>()
     private var lastCatchAt = 0L
@@ -149,6 +163,7 @@ class PityService : Service() {
         cTotal = prefs.getInt("cTotal", 0)
         max = prefs.getInt("max", 25)
         collapsed = prefs.getBoolean("collapsed", true)
+        prefs.getString("stTimes", "")!!.split(",").forEach { x -> x.toLongOrNull()?.let { catchTimes.add(it) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -457,7 +472,7 @@ class PityService : Service() {
         val near = cur >= 0 && max - cur in 0..3
         val pity = if (cur < 0) "membaca…" else "$cur/$max"
         tvStat.setTextColor(if (near) Color.rgb(255, 200, 60) else cMuted)
-        tvStat.text = "Pity $pity · Terakhir: $lastRarity\nTotal $cTotal · Mythic ${tM}x · Secret ${tS}x"
+        tvStat.text = "Pity $pity · Terakhir: $lastRarity\nTotal $cTotal · ≈${perHour()}/jam\nMythic ${tM}x · Secret ${tS}x"
     }
 
     private fun updateDebug() {
@@ -508,6 +523,10 @@ class PityService : Service() {
             }
             autoOn = true
             autoBlockUntil = 0L
+            autoStartAt = SystemClock.elapsedRealtime()
+            lastProgress = autoStartAt
+            stuckLevel = 0
+            if (prefs.getBoolean("dim", false)) dimOn()
             if (!fastRunning) {
                 fastRunning = true
                 prevBc = -1f
@@ -517,6 +536,7 @@ class PityService : Service() {
             }
         } else {
             autoOn = false
+            dimOff()
         }
         updateAutoPill()
     }
@@ -804,11 +824,14 @@ class PityService : Service() {
     // Satu langkah kontrol (~tiap 100 ms): tahan tombol sebagian waktu (PWM) supaya kotak ngikutin ikan
     private fun followStep() {
         if (sellState != 0) {
+            markProgress()
             sellStep()
             return
         }
         if (!autoOn) return
         fastN++
+        watchdog()
+        checkLimits()
         val img = reader?.acquireLatestImage() ?: return
         var res: FloatArray? = null
         var sal: FloatArray? = null
@@ -820,6 +843,7 @@ class PityService : Service() {
         } finally {
             img.close()
         }
+        if (green) markProgress()
         if (!green) {
             AutoTapService.instance?.let { salmonStep(sal, it) }
             prevBc = -1f
@@ -955,6 +979,10 @@ class PityService : Service() {
             else -> ""
         }
         btnState = st
+        if (st != "" && st != lastStateSeen) {
+            lastStateSeen = st
+            markProgress()
+        }
         btnTapMode = st == "tarik" && has(t, "cepat")
         btnHoriz = has(t, "kanan") || has(t, "kiri")
         followInvert = has(t, "turun")
@@ -1008,6 +1036,145 @@ class PityService : Service() {
         }
     }
 
+    // ---------- Anti-macet, batas, notifikasi ----------
+
+    private fun markProgress() {
+        lastProgress = SystemClock.elapsedRealtime()
+        stuckLevel = 0
+    }
+
+    // Kalau 1 menit tidak ada kemajuan: ketuk tengah, lalu coba tutup jendela (✕), lalu kabari
+    private fun watchdog() {
+        if (!autoOn || sellState != 0) return
+        val svc = AutoTapService.instance ?: return
+        val now = SystemClock.elapsedRealtime()
+        val idle = now - lastProgress
+        val (w, h) = realSize()
+        if (idle > 60000L && stuckLevel == 0) {
+            stuckLevel = 1
+            svc.tap(w * 0.5f, h * 0.5f, 60L)
+            setStatus("Macet 1 menit: ketuk layar")
+        } else if (idle > 90000L && stuckLevel == 1) {
+            stuckLevel = 2
+            var pos: FloatArray? = null
+            val img = reader?.acquireLatestImage()
+            if (img != null) {
+                try {
+                    pos = findRedX(img)
+                } finally {
+                    img.close()
+                }
+            }
+            val p = pos
+            svc.tap(if (p != null) p[0] else w * 0.965f, if (p != null) p[1] else h * 0.07f, 60L)
+            setStatus("Macet: coba tutup jendela")
+        } else if (idle > 120000L && stuckLevel == 2) {
+            stuckLevel = 3
+            if (now - lastStuckAlert > 300000L || lastStuckAlert == 0L) {
+                lastStuckAlert = now
+                alert("AUTO macet", "Tidak ada kemajuan lebih dari 2 menit. Cek HP-mu.", true)
+            }
+        }
+    }
+
+    private fun checkLimits() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLimitCheck < 30000L) return
+        lastLimitCheck = now
+        val bi = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (bi != null) {
+            val lv = bi.getIntExtra("level", -1)
+            val sc = bi.getIntExtra("scale", 100)
+            val plugged = bi.getIntExtra("plugged", 0) != 0
+            val pct = if (lv >= 0 && sc > 0) lv * 100 / sc else -1
+            val minBat = prefs.getInt("batMin", 20)
+            if (minBat > 0 && !plugged && pct in 0..minBat) {
+                stopAuto("baterai tinggal $pct%")
+                return
+            }
+        }
+        val maxMin = prefs.getInt("autoMax", 0)
+        if (maxMin > 0 && now - autoStartAt > maxMin * 60000L) stopAuto("batas waktu $maxMin menit")
+    }
+
+    private fun stopAuto(reason: String) {
+        autoOn = false
+        dimOff()
+        updateAutoPill()
+        alert("AUTO berhenti", reason, true)
+    }
+
+    private fun alert(title: String, text: String, tele: Boolean) {
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel("alert", "Peringatan Pelacak", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(ch)
+            val n = Notification.Builder(this, "alert")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .build()
+            nm.notify((System.currentTimeMillis() % 100000).toInt() + 10, n)
+        } catch (e: Throwable) { }
+        try { buzz(900) } catch (e: Throwable) { }
+        if (tele) Notifier.telegram(this, "🎣 $title: $text")
+    }
+
+    // Layar digelapkan selama AUTO (butuh izin ubah kecerahan)
+    private fun dimOn() {
+        try {
+            if (!Settings.System.canWrite(this)) {
+                Toast.makeText(this, "Izin ubah kecerahan belum diberikan (lihat halaman utama)", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (dimmed) return
+            oldBright = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            oldBrightMode = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0)
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0)
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 3)
+            dimmed = true
+        } catch (e: Throwable) { }
+    }
+
+    private fun dimOff() {
+        if (!dimmed) return
+        try {
+            if (oldBrightMode >= 0) Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, oldBrightMode)
+            if (oldBright >= 0) Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, oldBright)
+        } catch (e: Throwable) { }
+        dimmed = false
+    }
+
+    // Statistik sesi (dibaca halaman utama)
+    private fun recordStats(rk: String, gap: Int, top: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val map = LinkedHashMap<String, Int>()
+        prefs.getString("stRar", "")!!.split(",").forEach { e ->
+            val p = e.split(":")
+            if (p.size == 2) map[p[0]] = p[1].toIntOrNull() ?: 0
+        }
+        map[rk] = (map[rk] ?: 0) + 1
+        catchTimes.add(nowMs)
+        while (catchTimes.size > 300) catchTimes.removeAt(0)
+        val ed = prefs.edit()
+            .putString("stRar", map.entries.joinToString(",") { it.key + ":" + it.value })
+            .putString("stTimes", catchTimes.joinToString(","))
+        if (prefs.getLong("stStart", 0L) == 0L) ed.putLong("stStart", nowMs)
+        if (top) {
+            val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.US)
+            val item = fmt.format(java.util.Date(nowMs)) + "|" + rk + "|" + gap
+            val old = prefs.getString("stHist", "")!!.split(";").filter { it.isNotBlank() }
+            ed.putString("stHist", (old + item).takeLast(30).joinToString(";"))
+        }
+        ed.apply()
+    }
+
+    private fun perHour(): Int {
+        val cut = System.currentTimeMillis() - 3600000L
+        return catchTimes.count { it >= cut }
+    }
+
     // ---------- Auto jual ikan ----------
 
     private fun startSell(manual: Boolean) {
@@ -1021,6 +1188,7 @@ class PityService : Service() {
         walkNext = 0L
         sellShopTaps = 0
         sellUnknown = 0
+        sellGain = 0
         if (!fastRunning) {
             fastRunning = true
             prevBc = -1f
@@ -1136,6 +1304,12 @@ class PityService : Service() {
     private fun finishSell() {
         sellState = 0
         sellCool = SystemClock.elapsedRealtime() + 45000L
+        markProgress()
+        if (sellGain > 0) {
+            prefs.edit().putLong("stDia", prefs.getLong("stDia", 0L) + sellGain).apply()
+            Notifier.telegram(this, "🎣 Jual ikan selesai: +$sellGain diamond")
+            sellGain = 0
+        }
         if (autoOn) setStatus("Jual selesai, lanjut mancing") else tvStatus.visibility = View.GONE
     }
 
@@ -1256,6 +1430,9 @@ class PityService : Service() {
             val want = if (prefs.getBoolean("sellKeep", true)) "simpan yang" else "jual semua"
             val pick = lines.filter { has(it.first, want, 1) }.minByOrNull { Math.abs(it.second - w / 2f) }
             if (pick != null) {
+                val gainStr = Regex("[0-9][0-9.,]*").findAll(pick.first).lastOrNull()?.value
+                val gain = gainStr?.replace(".", "")?.replace(",", "")?.toIntOrNull()
+                if (gain != null) sellGain += gain
                 svc.tap(pick.second, pick.third, 80L)
                 sellNext = now + 1800L
                 setStatus("Jual ikan: konfirmasi")
@@ -1335,6 +1512,13 @@ class PityService : Service() {
         lastRarity = r.replaceFirstChar { it.uppercase() }
         val isM = r.startsWith("myth") || r.startsWith("mitos") || r.startsWith("mitik")
         val isS = r.startsWith("secr") || r.startsWith("rahas")
+        val isD = r.startsWith("divin")
+        val rk = when {
+            isM -> "mythic"
+            isS -> "secret"
+            else -> r
+        }
+        val gap = if (isM) sM else if (isS) sS else 0
         if (isM) {
             tM++
             sM = 0
@@ -1344,6 +1528,19 @@ class PityService : Service() {
             tS++
             sS = 0
             buzz(900)
+        }
+        val top = isM || isS || isD
+        recordStats(rk, gap, top)
+        markProgress()
+        if (top) {
+            val label = rk.replaceFirstChar { it.uppercase() }
+            alert("$label didapat!", "Setelah $gap strike (total $cTotal, Mythic ${tM}x, Secret ${tS}x)", true)
+            if (autoOn && prefs.getBoolean("stopTop", false)) {
+                autoOn = false
+                dimOff()
+                updateAutoPill()
+                setStatus("AUTO berhenti: dapat $label")
+            }
         }
         save()
         refreshUi()
@@ -1534,6 +1731,7 @@ class PityService : Service() {
     override fun onDestroy() {
         destroyed = true
         autoOn = false
+        dimOff()
         handler.removeCallbacksAndMessages(null)
         try { overlay?.let { wm.removeView(it) } } catch (e: Throwable) { }
         try { vd?.release() } catch (e: Throwable) { }

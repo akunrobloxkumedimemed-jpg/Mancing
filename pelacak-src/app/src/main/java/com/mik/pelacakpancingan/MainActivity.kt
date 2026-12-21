@@ -36,6 +36,11 @@ class MainActivity : Activity() {
     private lateinit var etAx: EditText
     private lateinit var etAy: EditText
     private lateinit var tvAutoStatus: TextView
+    private lateinit var tvStats: TextView
+    private lateinit var etTok: EditText
+    private lateinit var etChat: EditText
+    private lateinit var etBat: EditText
+    private lateinit var etMax: EditText
     private var notifAsked = false
 
     private val cBg = Color.rgb(14, 18, 36)
@@ -84,6 +89,31 @@ class MainActivity : Activity() {
         et.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
         et.background = rounded(Color.rgb(14, 18, 36), 10f)
         return et
+    }
+
+    private fun textInput(value: String, hint: String): EditText {
+        val et = EditText(this)
+        et.setText(value)
+        et.hint = hint
+        et.setHintTextColor(Color.rgb(100, 110, 140))
+        et.setTextColor(Color.WHITE)
+        et.textSize = 13f
+        et.setSingleLine(true)
+        et.inputType = InputType.TYPE_CLASS_TEXT
+        et.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+        et.background = rounded(Color.rgb(14, 18, 36), 10f)
+        return et
+    }
+
+    private fun toggleRow(label: String, key: String, def: Boolean): TextView {
+        val p = getSharedPreferences("pity", MODE_PRIVATE)
+        val txt = { label + ": " + (if (p.getBoolean(key, def)) "NYALA" else "MATI") }
+        val b = bigButton(txt(), Color.WHITE, Color.argb(60, 255, 255, 255), cMuted) { }
+        b.setOnClickListener {
+            p.edit().putBoolean(key, !p.getBoolean(key, def)).apply()
+            b.text = txt()
+        }
+        return b
     }
 
     private fun bigButton(label: String, textColor: Int, fill: Int, strokeColor: Int?, onClick: () -> Unit): TextView {
@@ -249,6 +279,78 @@ class MainActivity : Activity() {
         root.addView(sell)
         addGap(root, 12f)
 
+        // kartu: peringatan, baterai, Telegram
+        val warn = card()
+        warn.addView(text("Peringatan, Baterai, Telegram", 13f, cCyan, true))
+        val warnTxt = text(
+            "Dapat Mythic/Secret/Divine, AUTO macet, atau berhenti: HP getar + notifikasi, dan dikirim ke Telegram kalau diisi. " +
+                "Anti-macet: 1 menit tanpa kemajuan dia ketuk layar, lalu coba tutup jendela, lalu kabari.",
+            12f, cMuted
+        )
+        warnTxt.setPadding(0, dp(4f), 0, dp(10f))
+        warn.addView(warnTxt)
+        warn.addView(toggleRow("Berhenti saat dapat Mythic/Secret/Divine", "stopTop", false))
+        addGap(warn, 8f)
+        warn.addView(toggleRow("Layar digelapkan saat AUTO", "dim", false))
+        addGap(warn, 8f)
+        warn.addView(bigButton("Izinkan ubah kecerahan", Color.WHITE, Color.argb(40, 255, 255, 255), cMuted) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        addGap(warn, 10f)
+        val br = LinearLayout(this)
+        br.orientation = LinearLayout.HORIZONTAL
+        val c1 = LinearLayout(this)
+        c1.orientation = LinearLayout.VERTICAL
+        c1.addView(text("Berhenti di baterai % (0=mati)", 11f, cMuted))
+        etBat = input(prefs.getInt("batMin", 20).toString(), false)
+        c1.addView(etBat)
+        br.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val c2 = LinearLayout(this)
+        c2.orientation = LinearLayout.VERTICAL
+        c2.setPadding(dp(8f), 0, 0, 0)
+        c2.addView(text("Batas waktu AUTO (menit, 0=tanpa)", 11f, cMuted))
+        etMax = input(prefs.getInt("autoMax", 0).toString(), false)
+        c2.addView(etMax)
+        br.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        warn.addView(br)
+        addGap(warn, 12f)
+        warn.addView(text("Bot Telegram", 12.5f, cGold, true))
+        val tgTxt = text(
+            "1) Chat @BotFather → /newbot → salin token. 2) Kirim satu pesan apa saja ke bot barumu. " +
+                "3) Chat @userinfobot buat dapat chat ID. Isi keduanya di bawah, lalu tekan Tes kirim.",
+            11.5f, cMuted
+        )
+        tgTxt.setPadding(0, dp(2f), 0, dp(8f))
+        warn.addView(tgTxt)
+        etTok = textInput(prefs.getString("tgToken", "") ?: "", "Token bot (123456:ABC...)")
+        warn.addView(etTok)
+        addGap(warn, 8f)
+        etChat = textInput(prefs.getString("tgChat", "") ?: "", "Chat ID (angka)")
+        warn.addView(etChat)
+        addGap(warn, 8f)
+        warn.addView(bigButton("Tes kirim ke Telegram", Color.WHITE, Color.argb(60, 92, 225, 230), cCyan) {
+            saveSettings()
+            Notifier.telegram(this, "🎣 Tes dari Pelacak Pancingan ✓") { msg ->
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            }
+        })
+        root.addView(warn)
+        addGap(root, 12f)
+
+        // kartu: statistik
+        val st = card()
+        st.addView(text("Statistik", 13f, cGold, true))
+        tvStats = text("", 12.5f, Color.WHITE)
+        tvStats.setPadding(0, dp(6f), 0, dp(10f))
+        st.addView(tvStats)
+        st.addView(bigButton("Reset statistik", Color.rgb(255, 130, 130), Color.TRANSPARENT, Color.argb(120, 255, 130, 130)) {
+            getSharedPreferences("pity", MODE_PRIVATE).edit()
+                .remove("stRar").remove("stTimes").remove("stHist").remove("stDia").remove("stStart").apply()
+            refreshStats()
+        })
+        root.addView(st)
+        addGap(root, 12f)
+
         // kartu: area baca counter
         val area = card()
         area.addView(text("Area baca counter pity", 13f, cCyan, true))
@@ -300,6 +402,43 @@ class MainActivity : Activity() {
         val on = AutoTapService.instance != null
         tvAutoStatus.text = if (on) "Status: layanan aktif ✓" else "Status: layanan belum aktif"
         tvAutoStatus.setTextColor(if (on) Color.rgb(90, 220, 130) else Color.rgb(255, 160, 100))
+        refreshStats()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveSettings()
+    }
+
+    private fun refreshStats() {
+        val p = getSharedPreferences("pity", MODE_PRIVATE)
+        val rar = p.getString("stRar", "")!!.split(",").mapNotNull { e ->
+            val x = e.split(":")
+            if (x.size == 2) Pair(x[0], x[1].toIntOrNull() ?: 0) else null
+        }
+        val total = rar.sumOf { it.second }
+        val cut = System.currentTimeMillis() - 3600000L
+        val perHour = p.getString("stTimes", "")!!.split(",").mapNotNull { it.toLongOrNull() }.count { it >= cut }
+        val order = listOf("common", "uncommon", "rare", "epic", "legendary", "mythic", "secret", "divine")
+        val sorted = rar.sortedBy { val i = order.indexOf(it.first); if (i < 0) 99 else i }
+        val sb = StringBuilder()
+        sb.append("Strike tercatat: $total · 1 jam terakhir: $perHour\n")
+        if (sorted.isNotEmpty()) {
+            sb.append(sorted.joinToString(" · ") { it.first.replaceFirstChar { c -> c.uppercase() } + " " + it.second })
+            sb.append("\n")
+        }
+        sb.append("Diamond dari jual (dialog): ${p.getLong("stDia", 0L)}\n")
+        val hist = p.getString("stHist", "")!!.split(";").filter { it.isNotBlank() }.takeLast(8).reversed()
+        if (hist.isEmpty()) {
+            sb.append("Belum ada Mythic/Secret/Divine tercatat.")
+        } else {
+            sb.append("Riwayat terbaru:")
+            for (h in hist) {
+                val x = h.split("|")
+                if (x.size == 3) sb.append("\n• ${x[0]} ${x[1].replaceFirstChar { c -> c.uppercase() }} setelah ${x[2]} strike")
+            }
+        }
+        tvStats.text = sb.toString()
     }
 
     private fun confirmReset() {
@@ -326,6 +465,10 @@ class MainActivity : Activity() {
         }
         e.putInt("oddsM", (etOddsM.text.toString().toIntOrNull() ?: 400).coerceIn(2, 1000000))
         e.putInt("oddsS", (etOddsS.text.toString().toIntOrNull() ?: 2000).coerceIn(2, 1000000))
+        e.putString("tgToken", etTok.text.toString().trim())
+        e.putString("tgChat", etChat.text.toString().trim())
+        e.putInt("batMin", (etBat.text.toString().toIntOrNull() ?: 20).coerceIn(0, 99))
+        e.putInt("autoMax", (etMax.text.toString().toIntOrNull() ?: 0).coerceIn(0, 1440))
         e.putFloat("ahold", (etInt.text.toString().toFloatOrNull() ?: 1000f).coerceIn(100f, 5000f))
         e.putFloat("ax", (etAx.text.toString().toFloatOrNull() ?: 91f).coerceIn(0f, 100f))
         e.putFloat("ay", (etAy.text.toString().toFloatOrNull() ?: 84f).coerceIn(0f, 100f))
