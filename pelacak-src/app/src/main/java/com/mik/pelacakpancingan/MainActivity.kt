@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var tvHour: TextView
     private lateinit var tvHist: TextView
     private val chipCount = HashMap<String, TextView>()
+    private val logLines = ArrayList<TextView>()
 
     private val cBg1 = Color.rgb(9, 12, 28)
     private val cBg2 = Color.rgb(22, 30, 62)
@@ -207,6 +208,17 @@ class MainActivity : Activity() {
             res.addView(r)
             gap(res, 8f)
         }
+        res.addView(text("Tangkapan terbaru", 12.5f, cCyan, true))
+        val logList = LinearLayout(this)
+        logList.orientation = LinearLayout.VERTICAL
+        logList.setPadding(0, dp(4f), 0, dp(8f))
+        for (i in 0 until 12) {
+            val tv = text("", 12.5f, cMuted)
+            tv.setPadding(0, dp(1f), 0, dp(1f))
+            logLines.add(tv)
+            logList.addView(tv)
+        }
+        res.addView(logList)
         tvHist = text("", 12f, cMuted)
         tvHist.setPadding(0, dp(4f), 0, dp(10f))
         res.addView(tvHist)
@@ -308,6 +320,19 @@ class MainActivity : Activity() {
         tvTotal.text = "$total ikan"
         tvHour.text = "$perHour ikan dalam 1 jam terakhir"
         for (r in rarities) chipCount[r[0]]?.text = (map[r[0]] ?: 0).toString()
+        val log = p.getString("stLog", "")!!.split(";").filter { it.isNotBlank() }.takeLast(logLines.size).reversed()
+        for (i in logLines.indices) {
+            if (i < log.size) {
+                val x = log[i].split("|")
+                val rar = if (x.size > 1) x[1] else "common"
+                val nm = if (x.size > 2 && x[2].isNotEmpty()) x[2] else "(nama tidak terbaca)"
+                val wt = if (x.size > 3 && x[3].isNotEmpty()) "  " + x[3] else ""
+                logLines[i].text = x[0] + "  " + rar.replaceFirstChar { c -> c.uppercase() } + " · " + nm + wt
+                logLines[i].setTextColor(rarColor[rar] ?: Color.WHITE)
+            } else {
+                logLines[i].text = if (i == 0) "Belum ada ikan tercatat." else ""
+            }
+        }
         val hist = p.getString("stHist", "")!!.split(";").filter { it.isNotBlank() }.takeLast(5).reversed()
         if (hist.isEmpty()) {
             tvHist.text = "Belum ada Mythic, Secret, atau Divine."
@@ -329,7 +354,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Reset") { _, _ ->
                 stopService(Intent(this, PityService::class.java))
                 getSharedPreferences("pity", MODE_PRIVATE).edit()
-                    .remove("stRar").remove("stTimes").remove("stHist").remove("stStart").remove("stLastSpecial")
+                    .remove("stRar").remove("stTimes").remove("stHist").remove("stStart").remove("stLastSpecial").remove("stLog")
                     .apply()
                 Toast.makeText(this, "Hitungan direset", Toast.LENGTH_SHORT).show()
                 refreshAll()

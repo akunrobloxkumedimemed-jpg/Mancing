@@ -35,6 +35,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
@@ -88,6 +89,14 @@ class PityService : Service() {
     private var revealStart = 0L
     private var revealCool = 0L
     private var curRarity = ""
+    private var curName = ""
+    private var curWeight = ""
+    private var curMut = ""
+    private var cardCream = false
+    private val logViews = ArrayList<TextView>()
+    private lateinit var logBox: LinearLayout
+    private lateinit var tvToggle: TextView
+    private var collapsed = false
     private val catchTimes = ArrayList<Long>()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -96,6 +105,7 @@ class PityService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("pity", MODE_PRIVATE)
+        collapsed = prefs.getBoolean("ovCollapsed", false)
         prefs.getString("stTimes", "")!!.split(",").forEach { x -> x.toLongOrNull()?.let { catchTimes.add(it) } }
     }
 
@@ -194,7 +204,10 @@ class PityService : Service() {
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         tvAuto = pill("AUTO", Color.WHITE, Color.argb(70, 255, 255, 255)) { toggleAuto() }
         header.addView(tvAuto)
-        header.addView(View(this), LinearLayout.LayoutParams(dp(5f), 1))
+        header.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
+        tvToggle = pill(if (collapsed) "+" else "–", Color.WHITE, Color.argb(70, 255, 255, 255)) { toggleCollapse() }
+        header.addView(tvToggle)
+        header.addView(View(this), LinearLayout.LayoutParams(dp(4f), 1))
         header.addView(pill("✕", Color.WHITE, Color.argb(90, 220, 70, 70)) { stopSelf() })
         card.addView(header)
 
@@ -209,6 +222,22 @@ class PityService : Service() {
         tvRar.setTextColor(Color.rgb(170, 182, 214))
         card.addView(tvRar)
 
+        // daftar ikan terbaru (nama + rarity)
+        logBox = LinearLayout(this)
+        logBox.orientation = LinearLayout.VERTICAL
+        logBox.setPadding(0, dp(4f), 0, 0)
+        for (i in 0 until 5) {
+            val tv = TextView(this)
+            tv.textSize = 9.5f
+            tv.maxLines = 1
+            tv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tv.setTextColor(Color.rgb(170, 182, 214))
+            logViews.add(tv)
+            logBox.addView(tv)
+        }
+        card.addView(logBox)
+        applyCollapse()
+
         tvStatus = TextView(this)
         tvStatus.textSize = 8.5f
         tvStatus.setTextColor(gold)
@@ -218,15 +247,15 @@ class PityService : Service() {
         card.addView(tvStatus)
 
         val lp = WindowManager.LayoutParams(
-            dp(132f),
+            dp(158f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = dp(12f)
-        lp.y = dp(60f)
+        lp.x = dp(10f)
+        lp.y = dp(100f)
 
         var sx = 0
         var sy = 0
@@ -251,6 +280,19 @@ class PityService : Service() {
         wm.addView(card, lp)
         overlay = card
         updateAutoPill()
+    }
+
+    private fun applyCollapse() {
+        val v = if (collapsed) View.GONE else View.VISIBLE
+        tvRar.visibility = v
+        logBox.visibility = v
+        tvToggle.text = if (collapsed) "+" else "–"
+    }
+
+    private fun toggleCollapse() {
+        collapsed = !collapsed
+        applyCollapse()
+        prefs.edit().putBoolean("ovCollapsed", collapsed).apply()
     }
 
     private fun updateAutoPill() {
@@ -710,13 +752,27 @@ class PityService : Service() {
     }
 
 
-    private fun parseBtn(raw: String) {
-        val t = raw.lowercase().replace('\n', ' ')
+    // Hanya teks di zona tombol (kanan bawah) yang dipakai untuk status tombol, supaya teks HUD lain
+    // (hotbar, chat, nama pemain) tidak salah dibaca sebagai "Strike!", "Tarik", dll.
+    private fun parseBtn(text: Text, rw: Int, rh: Int) {
+        val sb = StringBuilder()
+        var reveal = false
+        for (b in text.textBlocks) {
+            for (l in b.lines) {
+                val r = l.boundingBox ?: continue
+                val s0 = l.text.lowercase()
+                val cx = 35f + r.exactCenterX() / rw * 65f
+                val cy = 60f + r.exactCenterY() / rh * 40f
+                if (cx >= 78f && cy >= 68f) sb.append(s0).append(' ')
+                // "Tap untuk menutup" (kartu krem) atau "Tap di mana saja untuk melanjutkan" (bawah layar)
+                if (s0.contains("menutup") && cardCream) reveal = true
+                if ((s0.contains("di mana saja") || s0.contains("melanjutkan")) && cy > 80f) reveal = true
+            }
+        }
+        val t = sb.toString().trim()
         btnText = t
-        btnRaw = t.take(30)
-        val st = when {
+        val st = if (reveal) "reveal" else when {
             has(t, "strike") -> "strike"
-            t.contains("di mana") || has(t, "lanjut") || has(t, "menutup") || t.contains("untuk menu") -> "reveal"
             has(t, "tarik") -> "tarik"
             has(t, "angkat") -> "angkat"
             has(t, "pegang") -> "pegang"
@@ -724,6 +780,7 @@ class PityService : Service() {
             has(t, "mancing", 2) -> "mancing"
             else -> ""
         }
+        btnRaw = (if (t.isEmpty()) "-" else t.take(22))
         btnState = st
         btnTapMode = st == "tarik" && has(t, "cepat")
         btnHoriz = has(t, "kanan") || has(t, "kiri")
@@ -735,6 +792,9 @@ class PityService : Service() {
             if (revealStart == 0L && now >= revealCool) {
                 revealStart = now
                 curRarity = ""
+                curName = ""
+                curWeight = ""
+                curMut = ""
             }
         } else if (revealStart != 0L && st != "") {
             finalizeCatch()
@@ -801,6 +861,30 @@ class PityService : Service() {
 
     private fun rank(r: String): Int = rarOrder.indexOf(r)
 
+    private fun rarCode(r: String): String = when (r) {
+        "common" -> "C"
+        "uncommon" -> "U"
+        "rare" -> "R"
+        "epic" -> "E"
+        "legendary" -> "L"
+        "mythic" -> "M"
+        "secret" -> "S"
+        "divine" -> "D"
+        else -> "?"
+    }
+
+    private fun rarColorOf(r: String): Int = when (r) {
+        "common" -> Color.rgb(170, 180, 198)
+        "uncommon" -> Color.rgb(120, 210, 130)
+        "rare" -> Color.rgb(100, 165, 255)
+        "epic" -> Color.rgb(185, 130, 255)
+        "legendary" -> Color.rgb(255, 180, 70)
+        "mythic" -> Color.rgb(255, 120, 200)
+        "secret" -> Color.rgb(92, 225, 230)
+        "divine" -> Color.rgb(255, 215, 100)
+        else -> Color.WHITE
+    }
+
     // Baca rarity dari teks layar hasil: "Rare · 1 in 113" atau "Kelangkaan: Secret"
     private fun parseRarity(raw: String) {
         if (revealStart == 0L) return
@@ -823,16 +907,51 @@ class PityService : Service() {
         if (found.isNotEmpty() && (curRarity.isEmpty() || rank(found) > rank(curRarity))) curRarity = found
     }
 
+    private fun clean(x: String): String = x.replace('|', ' ').replace(';', ' ').trim().take(28)
+
+    // Kartu hasil: rarity + nama ikan (baris tepat di atas baris berat) + berat + mutasi
+    private fun parseCard(text: Text) {
+        if (revealStart == 0L) return
+        parseRarity(text.text)
+        val ls = ArrayList<Pair<String, Float>>()
+        for (b in text.textBlocks) {
+            for (l in b.lines) {
+                val r = l.boundingBox ?: continue
+                ls.add(Pair(l.text.trim(), r.exactCenterY()))
+            }
+        }
+        ls.sortBy { it.second }
+        val wre = Regex("([0-9][0-9.,]*)\\s*(gr|kg|ton|g)\\b", RegexOption.IGNORE_CASE)
+        for (i in ls.indices) {
+            val m = wre.find(ls[i].first) ?: continue
+            if (curWeight.isEmpty()) curWeight = m.groupValues[1] + m.groupValues[2].lowercase()
+            if (i >= 1 && curName.isEmpty()) {
+                val nm = ls[i - 1].first
+                val lc = nm.lowercase()
+                if (lc.length >= 3 && !lc.contains("mutasi") && !Regex("[0-9]\\s*i[nm]\\s*[0-9]").containsMatchIn(lc)) {
+                    curName = clean(nm)
+                    if (i >= 2 && ls[i - 2].first.lowercase().contains("mutasi")) curMut = clean(ls[i - 2].first)
+                }
+            }
+            break
+        }
+    }
+
     private fun finalizeCatch() {
         if (revealStart == 0L) return
         val r = if (curRarity.isEmpty()) "common" else curRarity
+        val nm = curName
+        val wt = curWeight
         revealStart = 0L
         curRarity = ""
+        curName = ""
+        curWeight = ""
+        curMut = ""
         revealCool = SystemClock.elapsedRealtime() + 4000L
-        recordCatch(r)
+        recordCatch(r, nm, wt)
     }
 
-    private fun recordCatch(r: String) {
+    private fun recordCatch(r: String, name: String, weight: String) {
         val nowMs = System.currentTimeMillis()
         val map = LinkedHashMap<String, Int>()
         prefs.getString("stRar", "")!!.split(",").forEach { e ->
@@ -858,6 +977,10 @@ class PityService : Service() {
             ed.putInt("stLastSpecial", total0 + 1)
             try { buzz(700) } catch (e: Throwable) { }
         }
+        val fmt2 = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        val entry = fmt2.format(java.util.Date(nowMs)) + "|" + r + "|" + clean(name) + "|" + clean(weight)
+        val oldLog = prefs.getString("stLog", "")!!.split(";").filter { it.isNotBlank() }
+        ed.putString("stLog", (oldLog + entry).takeLast(40).joinToString(";"))
         ed.apply()
         refreshUi()
     }
@@ -873,7 +996,21 @@ class PityService : Service() {
         val perHour = catchTimes.count { it >= cut }
         tvCount.text = "$total ikan · $perHour/jam"
         fun c(k: String) = map[k] ?: 0
-        tvRar.text = "R ${c("rare")} · E ${c("epic")} · L ${c("legendary")}\nM ${c("mythic")} · S ${c("secret")} · D ${c("divine")}"
+        tvRar.text = "R ${c("rare")} · E ${c("epic")} · L ${c("legendary")} · M ${c("mythic")} · S ${c("secret")} · D ${c("divine")}"
+        val log = prefs.getString("stLog", "")!!.split(";").filter { it.isNotBlank() }.takeLast(logViews.size).reversed()
+        for (i in logViews.indices) {
+            if (i < log.size) {
+                val x = log[i].split("|")
+                val rar = if (x.size > 1) x[1] else "common"
+                val nm = if (x.size > 2 && x[2].isNotEmpty()) x[2] else "(nama tidak terbaca)"
+                val wt = if (x.size > 3 && x[3].isNotEmpty()) " " + x[3] else ""
+                logViews[i].text = rarCode(rar) + " · " + nm + wt
+                logViews[i].setTextColor(rarColorOf(rar))
+            } else {
+                logViews[i].text = if (i == 0) "Belum ada ikan tercatat" else ""
+                logViews[i].setTextColor(Color.rgb(120, 130, 160))
+            }
+        }
     }
 
     // ---------- Tangkap layar + OCR ----------
@@ -932,14 +1069,36 @@ class PityService : Service() {
     }
 
     private fun runOcr(bmp: Bitmap, kind: Int) {
+        val bw = bmp.width
+        val bh = bmp.height
         recognizer.process(InputImage.fromBitmap(bmp, 0))
             .addOnSuccessListener {
-                if (kind == 0) parseBtn(it.text) else parseRarity(it.text)
+                if (kind == 0) parseBtn(it, bw, bh) else parseCard(it)
             }
             .addOnCompleteListener {
                 pending--
                 bmp.recycle()
             }
+    }
+
+    // Kartu hasil tangkapan berwarna krem di tengah layar (4 titik sudut kartu)
+    private fun isCreamCard(img: android.media.Image): Boolean {
+        val w = img.width
+        val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride
+        val ps = plane.pixelStride
+        val pts = arrayOf(floatArrayOf(0.34f, 0.26f), floatArrayOf(0.66f, 0.26f), floatArrayOf(0.34f, 0.62f), floatArrayOf(0.66f, 0.62f))
+        var hits = 0
+        for (p in pts) {
+            val idx = (h * p[1]).toInt() * rs + (w * p[0]).toInt() * ps
+            val pr = buf.get(idx).toInt() and 0xFF
+            val pg = buf.get(idx + 1).toInt() and 0xFF
+            val pb = buf.get(idx + 2).toInt() and 0xFF
+            if (pr >= 243 && pg in 232..253 && pb in 200..243 && pr - pb >= 8) hits++
+        }
+        return hits >= 3
     }
 
     private fun capture() {
@@ -954,6 +1113,7 @@ class PityService : Service() {
         var rar2Bmp: Bitmap? = null
         try {
             val green = isTarikGreen(img)
+            cardCream = isCreamCard(img)
             val doBtn = if (green) tickN % 4 == 0 else true
             val doRar = revealStart != 0L
             if (doBtn || doRar) {
@@ -975,7 +1135,7 @@ class PityService : Service() {
                 if (doBtn) btnBmp = region(full, iw, ih, 35f, 60f, 100f, 100f, 1)
                 // layar hasil: badge "Rare · 1 in N" di tengah, dan "Kelangkaan: ..." di kiri bawah
                 if (doRar) {
-                    rarBmp = region(full, iw, ih, 28f, 18f, 72f, 50f, 2)
+                    rarBmp = region(full, iw, ih, 28f, 18f, 72f, 62f, 2)
                     rar2Bmp = region(full, iw, ih, 0f, 76f, 45f, 98f, 2)
                 }
             }
