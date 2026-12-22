@@ -103,6 +103,7 @@ class PityService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("pity", MODE_PRIVATE)
         collapsed = prefs.getBoolean("ovCollapsed", false)
@@ -725,6 +726,7 @@ class PityService : Service() {
                 followStep()
             } catch (e: Throwable) {
                 followDbg = "err " + e.javaClass.simpleName
+                CrashLog.note(this@PityService, "follow: " + e.javaClass.simpleName + " " + (e.message ?: ""))
                 setStatus(followDbg)
             }
             handler.postDelayed(this, 100)
@@ -1022,6 +1024,7 @@ class PityService : Service() {
                 capture()
             } catch (e: Throwable) {
                 followDbg = "err: " + e.javaClass.simpleName
+                CrashLog.note(this@PityService, "capture: " + e.javaClass.simpleName + " " + (e.message ?: ""))
             }
             handler.postDelayed(this, if (autoOn) 500L else 900L)
         }
@@ -1073,7 +1076,11 @@ class PityService : Service() {
         val bh = bmp.height
         recognizer.process(InputImage.fromBitmap(bmp, 0))
             .addOnSuccessListener {
-                if (kind == 0) parseBtn(it, bw, bh) else parseCard(it)
+                try {
+                    if (kind == 0) parseBtn(it, bw, bh) else parseCard(it)
+                } catch (e: Throwable) {
+                    CrashLog.note(this, "OCR: " + e.javaClass.simpleName + " " + (e.message ?: ""))
+                }
             }
             .addOnCompleteListener {
                 pending--

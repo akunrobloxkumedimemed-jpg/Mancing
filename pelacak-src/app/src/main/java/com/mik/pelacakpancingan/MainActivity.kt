@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var tvTotal: TextView
     private lateinit var tvHour: TextView
     private lateinit var tvHist: TextView
+    private lateinit var tvDiag: TextView
     private val chipCount = HashMap<String, TextView>()
     private val logLines = ArrayList<TextView>()
 
@@ -132,6 +133,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         val prefs = getSharedPreferences("pity", MODE_PRIVATE)
         window.statusBarColor = cBg1
         window.navigationBarColor = cBg2
@@ -263,6 +265,35 @@ class MainActivity : Activity() {
         root.addView(set)
         gap(root, 14f)
 
+        // kalau layanan sering "Tidak berfungsi"
+        val diag = card()
+        diag.addView(text("Kalau layanan sering \"Tidak berfungsi\"", 13f, cCyan, true))
+        val diagTxt = text(
+            "1. Setelah install APK baru, matikan lalu nyalakan lagi layanan di Aksesibilitas.\n" +
+                "2. Info aplikasi → Hemat baterai → Tanpa pembatasan, dan nyalakan Mulai otomatis.\n" +
+                "3. Kunci app ini di layar aplikasi terbuka (ikon gembok), supaya tidak dibersihkan sistem.",
+            12f, cMuted
+        )
+        diagTxt.setPadding(0, dp(6f), 0, dp(10f))
+        diag.addView(diagTxt)
+        diag.addView(bigButton("Buka info aplikasi", Color.WHITE, Color.argb(50, 92, 225, 230), cCyan) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        gap(diag, 8f)
+        diag.addView(bigButton("Pengaturan hemat baterai", Color.WHITE, Color.argb(30, 255, 255, 255), cStroke) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e: Throwable) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        })
+        tvDiag = text("", 11f, Color.rgb(255, 170, 120))
+        tvDiag.setPadding(0, dp(10f), 0, 0)
+        tvDiag.setTextIsSelectable(true)
+        diag.addView(tvDiag)
+        root.addView(diag)
+        gap(root, 14f)
+
         // cara pakai
         val how = card()
         how.addView(text("Cara pakai", 13f, cCyan, true))
@@ -306,6 +337,11 @@ class MainActivity : Activity() {
         val on = AutoTapService.instance != null
         tvSvc.text = if (on) "Aktif" else "Belum aktif. Nyalakan 'Pelacak Pancingan Auto'."
         tvSvc.setTextColor(if (on) Color.rgb(90, 220, 130) else Color.rgb(255, 160, 100))
+        val crash = getSharedPreferences("pity", MODE_PRIVATE).getString("lastCrash", "") ?: ""
+        val err = getSharedPreferences("pity", MODE_PRIVATE).getString("lastErr", "") ?: ""
+        tvDiag.text = if (crash.isEmpty() && err.isEmpty()) "" else
+            (if (crash.isNotEmpty()) "Crash terakhir:\n" + crash.take(700) + "\n\n" else "") +
+                (if (err.isNotEmpty()) "Error terakhir: " + err else "")
         tvSvcDot.background = rounded(if (on) Color.rgb(90, 220, 130) else Color.rgb(255, 160, 100), 5f)
 
         val p = getSharedPreferences("pity", MODE_PRIVATE)

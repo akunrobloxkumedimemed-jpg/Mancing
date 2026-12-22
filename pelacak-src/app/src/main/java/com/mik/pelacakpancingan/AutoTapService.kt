@@ -16,6 +16,7 @@ class AutoTapService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        CrashLog.install(this)
         instance = this
     }
 
