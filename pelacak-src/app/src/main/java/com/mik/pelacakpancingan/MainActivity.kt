@@ -256,6 +256,15 @@ class MainActivity : Activity() {
             row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         body.addView(row)
+        gap(body, 10f)
+        val idleTxt = { if (prefs.getBoolean("countIdle", false)) "NYALA" else "MATI (lebih ringan)" }
+        val idleBtn = bigButton("Hitung ikan saat AUTO mati: " + idleTxt(), Color.WHITE, Color.argb(40, 255, 255, 255), cStroke) { }
+        idleBtn.textSize = 12.5f
+        idleBtn.setOnClickListener {
+            prefs.edit().putBoolean("countIdle", !prefs.getBoolean("countIdle", false)).apply()
+            idleBtn.text = "Hitung ikan saat AUTO mati: " + idleTxt()
+        }
+        body.addView(idleBtn)
         set.addView(body)
         setHead.setOnClickListener {
             val open = body.visibility == View.VISIBLE

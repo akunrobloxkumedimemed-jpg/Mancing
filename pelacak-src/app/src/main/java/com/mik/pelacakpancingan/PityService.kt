@@ -1020,6 +1020,11 @@ class PityService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             if (destroyed) return
+            // AUTO mati: tidak membaca layar sama sekali (ringan), kecuali "Hitung ikan saat AUTO mati" dinyalakan
+            if (!autoOn && revealStart == 0L && !prefs.getBoolean("countIdle", false)) {
+                handler.postDelayed(this, 1500L)
+                return
+            }
             try {
                 capture()
             } catch (e: Throwable) {
